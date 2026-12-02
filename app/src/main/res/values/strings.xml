@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">foqs. diktat</string>
+    <string name="settings">Nastavitve diktata</string>
+    <string name="a11y_desc">foqs. diktat to dovoljenje uporablja samo za eno stvar: da prepisan govor vpiše v polje, kjer je kurzor, in pokaže kapsulo med snemanjem. Vsebine zaslona ne bere in ne shranjuje.</string>
+</resources>

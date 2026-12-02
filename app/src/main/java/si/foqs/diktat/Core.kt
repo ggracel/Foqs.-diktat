@@ -1,0 +1,91 @@
+package si.foqs.diktat
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+
+/** Nastavitve, shranjene samo na telefonu. */
+object Prefs {
+    private fun sp(c: Context) = c.getSharedPreferences("diktat", Context.MODE_PRIVATE)
+
+    fun key(c: Context): String = sp(c).getString("key", "") ?: ""
+    fun setKey(c: Context, v: String) = sp(c).edit().putString("key", v.trim()).apply()
+
+    /** "us" ali "eu". Mora se ujemati z regijo projekta v Soniox konzoli. */
+    fun region(c: Context): String = sp(c).getString("region", "us") ?: "us"
+    fun setRegion(c: Context, v: String) = sp(c).edit().putString("region", v).apply()
+    fun host(c: Context): String =
+        if (region(c) == "eu") "stt-rt.eu.soniox.com" else "stt-rt.soniox.com"
+
+    fun live(c: Context): Boolean = sp(c).getBoolean("live", false)
+    fun setLive(c: Context, v: Boolean) = sp(c).edit().putBoolean("live", v).apply()
+
+    fun bubble(c: Context): Boolean = sp(c).getBoolean("bubble", true)
+    fun setBubble(c: Context, v: Boolean) = sp(c).edit().putBoolean("bubble", v).apply()
+
+    fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
+    fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
+
+    fun bubbleX(c: Context): Int = sp(c).getInt("bx", -1)
+    fun bubbleY(c: Context): Int = sp(c).getInt("by", -1)
+    fun setBubblePos(c: Context, x: Int, y: Int) =
+        sp(c).edit().putInt("bx", x).putInt("by", y).apply()
+}
+
+/** Skupno stanje diktiranja. Bereta ga kapsula in zaslon z nastavitvami. */
+object Dictation {
+    enum class State { IDLE, LISTENING, FINISHING, DONE, COPIED, ERROR }
+
+    @Volatile var state: State = State.IDLE
+    @Volatile var level: Float = 0f
+    @Volatile var preview: String = ""
+    @Volatile var message: String = ""
+
+    private val main = Handler(Looper.getMainLooper())
+    private val listeners = ArrayList<() -> Unit>()
+
+    fun addListener(l: () -> Unit) { main.post { if (!listeners.contains(l)) listeners.add(l) } }
+    fun removeListener(l: () -> Unit) { main.post { listeners.remove(l) } }
+
+    fun set(s: State, msg: String = "") {
+        state = s
+        message = msg
+        notifyUi()
+    }
+
+    fun notifyUi() {
+        main.post { for (l in ArrayList(listeners)) l() }
+    }
+
+    /** Prvi klic zacne snemanje, drugi ga ustavi in vpise tekst. */
+    fun toggle(c: Context) {
+        when (state) {
+            State.LISTENING -> RecordService.instance?.stopDictation()
+            State.FINISHING -> { /* pocakamo, da se zakljuci */ }
+            else -> {
+                val i = Intent(c, RecordService::class.java).setAction(RecordService.ACTION_START)
+                try {
+                    c.startForegroundService(i)
+                } catch (e: Exception) {
+                    set(State.ERROR, "Ne morem zagnati snemanja")
+                }
+            }
+        }
+    }
+
+    fun buzz(c: Context, double: Boolean) {
+        if (!Prefs.haptics(c)) return
+        try {
+            val v = c.getSystemService(Vibrator::class.java) ?: return
+            val effect = if (double)
+                VibrationEffect.createWaveform(longArrayOf(0, 25, 70, 25), -1)
+            else
+                VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE)
+            v.vibrate(effect)
+        } catch (_: Exception) {
+        }
+    }
+}

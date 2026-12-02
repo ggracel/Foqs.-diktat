@@ -1,0 +1,50 @@
+package si.foqs.diktat
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+
+/**
+ * Nevidni sprozilec. Odpre ga dvojni pritisk stranskega gumba ali plavajoc mikrofon.
+ * Prvi klic zacne snemanje, drugi ga ustavi in vpise tekst. Takoj se zapre,
+ * da kurzor ostane v aplikaciji, kjer si bil.
+ */
+class TriggerActivity : Activity() {
+
+    companion object {
+        const val EXTRA_FORCE = "force"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val svc = DiktatA11yService.instance
+        val ready = Prefs.key(this).isNotEmpty() &&
+            svc != null &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        val busy = Dictation.state == Dictation.State.LISTENING ||
+            Dictation.state == Dictation.State.FINISHING
+        val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
+
+        if (!ready) {
+            openSettings()
+        } else if (!busy && !force && svc != null && svc.onHomeScreen() && !svc.hasInput()) {
+            // Tap na ikono z domacega zaslona: tam ni kam pisati, zato odpremo nastavitve.
+            openSettings()
+        } else {
+            Dictation.toggle(this)
+        }
+
+        finish()
+        overridePendingTransition(0, 0)
+    }
+
+    private fun openSettings() {
+        startActivity(
+            Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}

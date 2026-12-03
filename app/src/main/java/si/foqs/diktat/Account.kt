@@ -245,6 +245,7 @@ object Account {
     /** Kljuc pripravi vnaprej (ko se odpre tipkovnica), da prvi stavek ne caka. */
     fun prefetch(c: Context) {
         val app = c.applicationContext
+        Updater.background(app)
         if (!loggedIn(app)) return
         pollAdmin(app)
         if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) return

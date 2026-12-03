@@ -2,11 +2,13 @@ package si.foqs.diktat
 
 import android.Manifest
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -56,7 +58,16 @@ class SettingsActivity : Activity() {
     private lateinit var updLine: TextView
     private lateinit var updBtn: Button
 
-    private val onUpdate: () -> Unit = { renderUpdate() }
+    private val onUpdate: () -> Unit = {
+        renderUpdate()
+        maybeShowUpdateSheet(false)
+    }
+
+    // okno z novostmi nove verzije
+    private var sheet: Dialog? = null
+    private var sheetBtn: Button? = null
+    private var sheetNote: TextView? = null
+    private var sheetStarted = false
 
     private lateinit var tabSettings: TextView
     private lateinit var tabUsage: TextView
@@ -349,9 +360,19 @@ class SettingsActivity : Activity() {
                 13.5f, 0xFFCFC9CA.toInt(), false
             ), gap(6f)
         )
-        col.addView(
-            txt("Verzija " + versionName(), 12f, 0xFF6F6869.toInt(), false), gap(26f)
-        )
+        val versionLine = txt("Verzija " + versionName(), 12f, 0xFF6F6869.toInt(), false)
+        // Dolg pritisk: predogled okna in obvestila o novi verziji (za preizkus, nic se ne namesti).
+        versionLine.setOnLongClickListener {
+            val n = Updater.latestNews(this) ?: Updater.News(
+                Updater.currentBuild(this), "",
+                listOf("Tu bodo tri kratke novosti nove verzije.")
+            )
+            Toast.makeText(this, "Predogled obvestila o posodobitvi", Toast.LENGTH_SHORT).show()
+            Notify.update(applicationContext, n)
+            showUpdateSheet(n, true)
+            true
+        }
+        col.addView(versionLine, gap(26f))
     }
 
     override fun onResume() {
@@ -363,6 +384,14 @@ class SettingsActivity : Activity() {
         refresh()
         checkAdmin()
         renderUpdate()
+        // Prisli smo s tapom na obvestilo o novi verziji: okno z novostmi se pokaze takoj.
+        if (intent?.getBooleanExtra(Notify.EXTRA_UPDATE, false) == true) {
+            intent?.removeExtra(Notify.EXTRA_UPDATE)
+            Notify.cancelUpdate(this)
+            maybeShowUpdateSheet(true)
+        } else {
+            maybeShowUpdateSheet(false)
+        }
         // Tiho pogleda, ali je kaj novega, najvec enkrat na 10 minut.
         val since = SystemClock.elapsedRealtime() - Updater.lastCheck
         if (!Updater.busy && (Updater.lastCheck == 0L || since > 10 * 60 * 1000L)) {
@@ -371,6 +400,8 @@ class SettingsActivity : Activity() {
     }
 
     override fun onPause() {
+        // okno z novostmi ne sme ostati odprto brez zaslona pod njim
+        sheet?.dismiss()
         Dictation.removeListener(onChange)
         Updater.removeListener(onUpdate)
         super.onPause()
@@ -854,6 +885,20 @@ class SettingsActivity : Activity() {
         updLine.text = Updater.text
         updBtn.isEnabled = !Updater.busy
         updBtn.alpha = if (Updater.busy) 0.5f else 1f
+        // napredek prenosa je viden tudi v oknu z novostmi
+        val sb = sheetBtn
+        if (sb != null && sheetStarted) {
+            if (Updater.busy) {
+                sb.text = Updater.text
+                sb.isEnabled = false
+                sb.alpha = 0.75f
+            } else {
+                sb.text = "Posodobi zdaj"
+                sb.isEnabled = true
+                sb.alpha = 1f
+                sheetNote?.text = Updater.text
+            }
+        }
     }
 
     private fun mark(row: TextView, name: String, ok: Boolean) {
@@ -907,6 +952,148 @@ class SettingsActivity : Activity() {
         background = box(panel, line)
         setPadding(dp(16f), dp(15f), dp(16f), dp(15f))
         setOnClickListener { onTap() }
+    }
+
+    // ---------------------------------------------------------------- okno z novostmi nove verzije
+
+    /** Za vsako verzijo se pokaze enkrat. force: uporabnik je prisel z obvestila. */
+    private fun maybeShowUpdateSheet(force: Boolean) {
+        if (isFinishing || isDestroyed) return
+        if (sheet?.isShowing == true) return
+        val n = Updater.pending(this) ?: return
+        if (!force && Updater.sheetSeen(this) >= n.build) return
+        Updater.setSheetSeen(this, n.build)
+        showUpdateSheet(n, false)
+    }
+
+    private fun startUpdateFromSheet() {
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(
+                this, "Vklopi Dovoli iz tega vira, pojdi nazaj in tapni Preveri posodobitve", Toast.LENGTH_LONG
+            ).show()
+            sheet?.dismiss()
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                )
+            } catch (_: Exception) {
+            }
+            return
+        }
+        sheetStarted = true
+        Updater.check(this, true)
+    }
+
+    private fun showUpdateSheet(n: Updater.News, preview: Boolean) {
+        sheet?.dismiss()
+        sheetStarted = false
+        val d = Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val r = dp(26f).toFloat()
+        val panelBg = GradientDrawable().apply {
+            setColor(0xFF231F20.toInt())
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            setStroke(dp(1f), 0xFF463F40.toInt())
+        }
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = panelBg
+            setPadding(dp(22f), dp(10f), dp(22f), dp(22f))
+        }
+        val grab = View(this).apply { background = box(0xFF463F40.toInt(), 0xFF463F40.toInt()) }
+        p.addView(grab, LinearLayout.LayoutParams(dp(36f), dp(4f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(18f)
+        })
+
+        val badge = txt("NOVA VERZIJA", 10.5f, teal, true).apply {
+            letterSpacing = 0.14f
+            background = box(0x00000000, 0x7346BEC5)
+            setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+        }
+        p.addView(badge, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        p.addView(txt("foqs. diktat " + n.label(), 21f, Color.WHITE, true), gap(12f))
+        val cur = versionName().substringBefore(" ")
+        val sub = if (preview) "Predogled. Tako bo videti, ko izide nova verzija."
+        else "Imaš $cur. Posodobitev traja nekaj sekund."
+        p.addView(txt(sub, 13.5f, mut, false), gap(4f))
+
+        val rows = ArrayList<View>()
+        for (note in n.notes) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val dot = txt("\u2713", 11f, 0xFF0B2B2D.toInt(), true).apply {
+                gravity = Gravity.CENTER
+                background = box(teal, teal)
+            }
+            row.addView(dot, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { topMargin = dp(1f) })
+            // Prvi stavek (do prve pike) je naslov novosti in je krepek.
+            val cut = note.indexOf(". ")
+            val t = TextView(this).apply {
+                textSize = 14.5f
+                setTextColor(0xFFCFC9CA.toInt())
+                setLineSpacing(0f, 1.2f)
+                if (cut > 0) {
+                    val sp = android.text.SpannableString(note)
+                    sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, cut + 1, 0)
+                    sp.setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), 0, cut + 1, 0)
+                    text = sp
+                } else {
+                    text = note
+                }
+            }
+            row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(11f)
+            })
+            p.addView(row, gap(if (rows.isEmpty()) 18f else 11f))
+            rows.add(row)
+        }
+
+        val go = button(if (preview) "Zapri predogled" else "Posodobi zdaj", true) {
+            if (preview) d.dismiss() else startUpdateFromSheet()
+        }
+        p.addView(go, gap(22f))
+        val note = txt("", 12.5f, mut, false).apply { gravity = Gravity.CENTER }
+        if (!preview) {
+            val later = txt("Kasneje", 14f, mut, false).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14f), 0, dp(4f))
+                setOnClickListener { d.dismiss() }
+            }
+            p.addView(later)
+            note.text = "Nastavitve in prijava ostanejo."
+        }
+        p.addView(note, gap(6f))
+
+        d.setContentView(p)
+        d.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            setDimAmount(0.62f)
+            // okno se pripelje od spodaj, enako kot tipkovnica
+            attributes = attributes.apply { windowAnimations = android.R.style.Animation_InputMethod }
+        }
+        d.setOnDismissListener {
+            if (sheet === d) {
+                sheet = null
+                sheetBtn = null
+                sheetNote = null
+            }
+        }
+        sheet = d
+        sheetBtn = if (preview) null else go
+        sheetNote = if (preview) null else note
+        d.show()
+
+        // novosti se pokazejo ena za drugo
+        for (i in rows.indices) {
+            val v = rows[i]
+            v.alpha = 0f
+            v.translationY = dp(8f).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(320L + i * 110L).setDuration(380L).start()
+        }
     }
 
     private fun button(label: String, primary: Boolean, onTap: () -> Unit): Button =

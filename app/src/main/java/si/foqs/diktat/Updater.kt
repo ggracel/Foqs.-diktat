@@ -24,6 +24,76 @@ object Updater {
     private const val API = "https://api.github.com/repos/ggracel/Foqs.-diktat/releases/latest"
     private const val AGENT = "foqs-diktat"
 
+    /** Nova verzija: stevilka builda, ime verzije (npr. 0.10) in do tri vrstice novosti. */
+    class News(val build: Int, val version: String, val notes: List<String>) {
+        fun label(): String = if (version.isNotEmpty()) version else "build $build"
+    }
+
+    private fun up(c: Context) = c.getSharedPreferences("updates", Context.MODE_PRIVATE)
+
+    /** Zadnja izdaja, kot smo jo nazadnje videli na GitHubu (tudi ce jo ze imamo). Brez omrezja. */
+    fun latestNews(c: Context): News? {
+        val p = up(c)
+        val b = p.getInt("build", 0)
+        if (b <= 0) return null
+        val notes = (p.getString("notes", "") ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        return News(b, p.getString("version", "") ?: "", notes)
+    }
+
+    /** Novejsa verzija od namescene, ce jo poznamo. null: nic novega. Brez omrezja. */
+    fun pending(c: Context): News? {
+        val n = latestNews(c) ?: return null
+        return if (n.build > currentBuild(c)) n else null
+    }
+
+    /** Okno z novostmi se za vsako verzijo pokaze samo enkrat. */
+    fun sheetSeen(c: Context): Int = up(c).getInt("sheet", 0)
+    fun setSheetSeen(c: Context, build: Int) = up(c).edit().putInt("sheet", build).apply()
+
+    /** Opis izdaje: prva vrstica je verzija, naslednje (najvec tri) so novosti. */
+    private fun remember(c: Context, build: Int, body: String) {
+        val lines = body.replace("\r", "").split("\n").map { it.trim().removePrefix("- ").trim() }
+            .filter { it.isNotEmpty() }
+        val version = if (lines.isNotEmpty() && lines[0].length <= 12 && lines[0][0].isDigit()) lines[0] else ""
+        val notes = (if (version.isNotEmpty()) lines.drop(1) else lines).take(3)
+        up(c).edit().putInt("build", build).putString("version", version)
+            .putString("notes", notes.joinToString("\n")).apply()
+    }
+
+    /**
+     * Tiho preverjanje v ozadju (ob odprtju tipkovnice), najvec enkrat na 12 ur.
+     * Ce je nova verzija, uporabnik dobi obvestilo. Za vsako verzijo samo enkrat.
+     */
+    fun background(c: Context) {
+        val app = c.applicationContext
+        val p = up(app)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("bgAt", 0L) < 12L * 3600L * 1000L) return
+        p.edit().putLong("bgAt", now).apply()
+        Thread({
+            try {
+                val req = Request.Builder().url(API)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", AGENT)
+                    .build()
+                val body = client.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("koda " + r.code)
+                    r.body?.string() ?: ""
+                }
+                val o = JSONObject(body)
+                val latest = o.optString("tag_name").substringAfter("build-", "0").toIntOrNull() ?: 0
+                if (latest > 0) remember(app, latest, o.optString("body", ""))
+                val n = pending(app)
+                if (n != null && p.getInt("notified", 0) < n.build) {
+                    p.edit().putInt("notified", n.build).apply()
+                    Notify.update(app, n)
+                }
+            } catch (_: Exception) {
+                // brez povezave: poskusimo spet cez 12 ur
+            }
+        }, "diktat-update-bg").start()
+    }
+
     @Volatile var text: String = ""
     @Volatile var busy: Boolean = false
     @Volatile var lastCheck: Long = 0L
@@ -80,6 +150,7 @@ object Updater {
                         if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url")
                     }
                 }
+                if (latest > 0) remember(app, latest, o.optString("body", ""))
                 val cur = currentBuild(app)
                 if (latest <= cur || url.isEmpty()) {
                     status("Imaš zadnjo verzijo (build $cur).")

@@ -59,7 +59,24 @@ class DiktatA11yService : AccessibilityService() {
         Account.prefetch(this)
     }
 
-    private val checkKeyboard = Runnable { overlay?.setKeyboard(keyboardTop()) }
+    // Preverjanje tipkovnice: najvec enkrat na 120 ms, a vedno pride na vrsto.
+    // Prej se je ob vsakem novem dogodku prestavilo naprej. Aplikacija, ki dogodke posilja neprekinjeno
+    // (na primer med izpisovanjem odgovora), je tako preverjanje odlagala v nedogled in mikrofon se ni pokazal.
+    private var checkQueued = false
+    private var eventsSinceCheck = false
+    private val checkKeyboard = object : Runnable {
+        override fun run() {
+            val again = eventsSinceCheck
+            eventsSinceCheck = false
+            overlay?.setKeyboard(keyboardTop())
+            if (again) {
+                // okna so se med cakanjem se spreminjala: se en pogled, da ujamemo koncno stanje
+                main.postDelayed(this, 160)
+            } else {
+                checkQueued = false
+            }
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val t = event?.eventType ?: return
@@ -67,8 +84,13 @@ class DiktatA11yService : AccessibilityService() {
             t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         ) {
             // Okna se ob odpiranju tipkovnice spremenijo veckrat zapored, zato pocakamo trenutek.
-            main.removeCallbacks(checkKeyboard)
-            main.postDelayed(checkKeyboard, 120)
+            if (checkQueued) {
+                eventsSinceCheck = true
+            } else {
+                checkQueued = true
+                eventsSinceCheck = false
+                main.postDelayed(checkKeyboard, 120)
+            }
         }
     }
 

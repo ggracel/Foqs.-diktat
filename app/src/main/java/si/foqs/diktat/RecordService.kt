@@ -15,6 +15,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -49,6 +50,8 @@ class RecordService : Service() {
         OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
+            // Mrtvo povezavo (menjava Wi-Fi in mobilnih podatkov) opazimo v nekaj sekundah, ne sele cez minute.
+            .pingInterval(4, TimeUnit.SECONDS)
             .build()
     }
 
@@ -70,6 +73,18 @@ class RecordService : Service() {
     @Volatile private var audioBytes = 0L
     @Volatile private var everOpen = false
     private var accountMode = false
+
+    // Ponovna povezava sredi diktiranja: zvok, ki ga streznik se ni dokoncno prepisal, hranimo in posljemo znova.
+    @Volatile private var connGen = 0
+    private var reconnects = 0
+    private var lastKey = ""
+    private var lastHost = ""
+    private val sent = java.util.ArrayDeque<ByteArray>()
+    private var sentBase = 0L
+    private var sentBytes = 0L
+    private var sawEndMs = false
+    private var liveFails = 0
+    private var liveRetryAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -143,7 +158,14 @@ class RecordService : Service() {
             wsOpen = false
             endRequested = false
             endSent = false
+            sent.clear()
+            sentBase = 0L
+            sentBytes = 0L
+            sawEndMs = false
         }
+        reconnects = 0
+        liveFails = 0
+        liveRetryAt = 0L
         liveInserted = 0
         liveBroken = false
         audioBytes = 0L
@@ -179,11 +201,57 @@ class RecordService : Service() {
     }
 
     private fun connect(mySession: Int, key: String, host: String) {
+        lastKey = key
+        lastHost = host
+        val gen = ++connGen
         val req = Request.Builder()
             .url("wss://$host/transcribe-websocket")
             .header("Authorization", "Bearer $key")
             .build()
-        ws = client.newWebSocket(req, Listener(mySession))
+        ws = client.newWebSocket(req, Listener(mySession, gen))
+    }
+
+    /** Zapomni si poslan zvok (najvec zadnjo minuto), da ga ob prekinitvi lahko posljemo znova. Klici pod lock. */
+    private fun keep(chunk: ByteArray) {
+        sent.addLast(chunk)
+        sentBytes += chunk.size
+        while (sentBytes > 60L * 32000L && sent.size > 1) {
+            val f = sent.removeFirst()
+            sentBytes -= f.size
+            sentBase += f.size
+        }
+    }
+
+    /**
+     * Povezava je padla sredi diktiranja (na primer preklop med Wi-Fi in mobilnimi podatki).
+     * Ze prepisano besedilo ostane, mikrofon tece naprej, zvok se hrani in gre na novo povezavo.
+     */
+    private fun tryReconnect(mySession: Int): Boolean {
+        if (!everOpen || reconnects >= 3 || lastKey.isEmpty()) return false
+        synchronized(lock) {
+            if (endSent) return false
+            reconnects++
+            wsOpen = false
+            if (sawEndMs) {
+                // se neprepisan zvok gre na zacetek cakalne vrste
+                pending.addAll(0, sent)
+            } else if (partial.isNotEmpty()) {
+                finalText.append(partial)
+            }
+            partial = ""
+            if (finalText.isNotEmpty() && !finalText.last().isWhitespace()) finalText.append(' ')
+            sent.clear()
+            sentBase = 0L
+            sentBytes = 0L
+        }
+        // Stara povezava od tu naprej ne steje vec; nova se odpre po kratkem premoru, da se omrezje ujame.
+        connGen++
+        try { ws?.cancel() } catch (_: Exception) {}
+        ws = null
+        main.postDelayed({
+            if (session == mySession && !delivered) connect(mySession, lastKey, lastHost)
+        }, 500L * reconnects)
+        return true
     }
 
     @SuppressLint("MissingPermission")
@@ -254,6 +322,7 @@ class RecordService : Service() {
         synchronized(lock) {
             if (wsOpen) {
                 ws?.send(chunk.toByteString(0, chunk.size))
+                keep(chunk)
             } else {
                 // Povezava se se vzpostavlja: zvok hranimo, da se prve besede ne izgubijo.
                 pending.add(chunk)
@@ -281,7 +350,7 @@ class RecordService : Service() {
         main.postDelayed({ if (session == mySession) deliver() }, 6000)
     }
 
-    private inner class Listener(private val mySession: Int) : WebSocketListener() {
+    private inner class Listener(private val mySession: Int, private val gen: Int) : WebSocketListener() {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             val cfg = JSONObject()
@@ -290,9 +359,16 @@ class RecordService : Service() {
                 .put("sample_rate", RATE)
                 .put("num_channels", 1)
                 .put("language_hints", JSONArray().put("sl").put("en"))
-            webSocket.send(cfg.toString())
             synchronized(lock) {
-                for (c in pending) webSocket.send(c.toByteString(0, c.size))
+                if (gen != connGen || session != mySession) {
+                    webSocket.cancel()
+                    return
+                }
+                webSocket.send(cfg.toString())
+                for (c in pending) {
+                    webSocket.send(c.toByteString(0, c.size))
+                    keep(c)
+                }
                 pending.clear()
                 wsOpen = true
                 everOpen = true
@@ -304,7 +380,7 @@ class RecordService : Service() {
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (session != mySession) return
+            if (session != mySession || gen != connGen) return
             val o = try { JSONObject(text) } catch (e: Exception) { return }
 
             if (o.has("error_code")) {
@@ -327,7 +403,22 @@ class RecordService : Service() {
                         val t = tokens.optJSONObject(i) ?: continue
                         val tx = t.optString("text", "")
                         if (tx.isEmpty() || (tx.startsWith("<") && tx.endsWith(">"))) continue
-                        if (t.optBoolean("is_final", false)) finalText.append(tx) else np.append(tx)
+                        if (t.optBoolean("is_final", false)) {
+                            finalText.append(tx)
+                            val end = t.optLong("end_ms", -1L)
+                            if (end >= 0L) {
+                                // Zvok do te tocke je dokoncno prepisan, hraniti ga ni vec treba.
+                                sawEndMs = true
+                                val doneBytes = end * 32L
+                                while (sent.isNotEmpty() && sentBase + sent.peekFirst().size <= doneBytes) {
+                                    val f = sent.removeFirst()
+                                    sentBytes -= f.size
+                                    sentBase += f.size
+                                }
+                            }
+                        } else {
+                            np.append(tx)
+                        }
                     }
                     partial = np.toString()
                     val ft = finalText.toString()
@@ -347,7 +438,7 @@ class RecordService : Service() {
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            main.post { if (session == mySession) deliver() }
+            main.post { if (session == mySession && gen == connGen) deliver() }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -356,13 +447,20 @@ class RecordService : Service() {
                 402 -> ownerOnly("Na Soniox računu ni kredita")
                 else -> "Ni povezave. Poskusi znova."
             }
-            main.post { if (session == mySession) failOrSalvage(msg) }
+            val network = response == null
+            main.post {
+                if (session != mySession || gen != connGen || delivered) return@post
+                // Padec omrezja sredi diktiranja: poskusi nadaljevati, namesto da se vse ustavi.
+                if (network && tryReconnect(mySession)) return@post
+                failOrSalvage(msg)
+            }
         }
     }
 
     /** Nacin "vpisuj sproti": vpise samo ze dokoncne besede. */
     private fun flushLive() {
         if (delivered || liveBroken) return
+        if (SystemClock.elapsedRealtime() < liveRetryAt) return
         val svc = DiktatA11yService.instance ?: return
         val full = synchronized(lock) { finalText.toString() }
         if (full.length <= liveInserted) return
@@ -371,8 +469,12 @@ class RecordService : Service() {
         if (chunk.isBlank()) return
         if (svc.insert(chunk, liveInserted == 0)) {
             liveInserted = full.length
+            liveFails = 0
         } else {
-            liveBroken = true
+            // En neuspel vpis (polje je za hip izgubilo fokus) ne sme ustaviti sprotnega vpisa do konca.
+            liveFails++
+            liveRetryAt = SystemClock.elapsedRealtime() + 800L
+            if (liveFails >= 6) liveBroken = true
         }
     }
 

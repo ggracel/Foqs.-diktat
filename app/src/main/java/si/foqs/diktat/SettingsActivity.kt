@@ -42,7 +42,11 @@ class SettingsActivity : Activity() {
     private lateinit var accRow: TextView
     private lateinit var accBtn: Button
     private lateinit var uServer: TextView
-    private lateinit var uAdminBtn: Button
+    private lateinit var peopleHead: TextView
+    private lateinit var peopleBox: LinearLayout
+    private lateinit var peopleAdd: View
+    private lateinit var peopleField: EditText
+    private var peopleBusy = false
     private lateinit var testBtn: Button
     private lateinit var statusLine: TextView
     private lateinit var updLine: TextView
@@ -118,6 +122,9 @@ class SettingsActivity : Activity() {
         root.addView(pageUsage)
         pagePrivacy = buildPrivacy()
         root.addView(pagePrivacy)
+
+        // Tap na obvestilo o novi prosnji odpre zavihek Poraba (samo lastnik).
+        if (intent?.getIntExtra(Notify.EXTRA_TAB, 0) == 1 && Account.isAdminCached(this)) currentTab = 1
 
         // --- 1. dovoljenja
         col.addView(section("1 · Dovoljenja"), gap(28f))
@@ -290,8 +297,13 @@ class SettingsActivity : Activity() {
         mark(micRow, "Mikrofon", micOk())
         mark(a11yRow, "Vpis v druge aplikacije", DiktatA11yService.instance != null)
         if (Account.loggedIn(this)) {
-            accRow.text = "\u2713  Prijavljen: " + Account.email(this)
-            accRow.setTextColor(teal)
+            if (Account.pending) {
+                accRow.text = "\u25CB  " + Account.email(this) + ": čaka na odobritev"
+                accRow.setTextColor(Color.WHITE)
+            } else {
+                accRow.text = "\u2713  Prijavljen: " + Account.email(this)
+                accRow.setTextColor(teal)
+            }
             accBtn.text = "Odjava"
         } else {
             accRow.text = "\u25CB  Nisi prijavljen"
@@ -343,6 +355,7 @@ class SettingsActivity : Activity() {
         if (i == 1) {
             refreshUsage()
             loadServer()
+            loadPeople()
         }
     }
 
@@ -403,15 +416,43 @@ class SettingsActivity : Activity() {
         val srv = card()
         uServer = txt("", 15f, Color.WHITE, false)
         srv.addView(uServer)
-        uAdminBtn = button("Poraba po osebi", false) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Account.ADMIN_URL)))
-            } catch (_: Exception) {
-            }
-        }
-        uAdminBtn.visibility = View.GONE
-        srv.addView(uAdminBtn, gap(12f))
         p.addView(srv, gap(8f))
+
+        // --- ljudje in dostop (samo lastnik)
+        peopleHead = section("Ljudje in dostop")
+        p.addView(peopleHead, gap(28f))
+        peopleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p.addView(peopleBox)
+        val add = card()
+        add.addView(txt("Dodaj človeka vnaprej", 15f, Color.WHITE, true))
+        add.addView(
+            txt("Kdor se prijavi sam, se pojavi zgoraj kot prošnja. Tu ga lahko dodaš, še preden namesti aplikacijo.",
+                12.5f, mut, false), gap(4f)
+        )
+        peopleField = EditText(this).apply {
+            hint = "E-naslov"
+            setHintTextColor(0xFF6F6869.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            background = box(0xFF141112.toInt(), line)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            isSingleLine = true
+        }
+        add.addView(peopleField, gap(12f))
+        add.addView(button("Dodaj z dostopom", true) {
+            val e = peopleField.text.toString().trim()
+            if (!e.contains("@") || !e.contains(".")) {
+                Toast.makeText(this, "Vpiši e-naslov", Toast.LENGTH_SHORT).show()
+            } else {
+                setPerson(e, true, 0.0) { peopleField.setText("") }
+            }
+        }, gap(8f))
+        peopleAdd = add
+        p.addView(add, gap(8f))
+        peopleHead.visibility = View.GONE
+        peopleBox.visibility = View.GONE
+        peopleAdd.visibility = View.GONE
 
         p.addView(section("Stanje na Soniox računu"), gap(28f))
         val bal = card()
@@ -535,7 +576,6 @@ class SettingsActivity : Activity() {
     private fun renderServer() {
         if (!Account.loggedIn(this)) {
             uServer.text = "Nisi prijavljen. Poraba se šteje samo na tem telefonu."
-            uAdminBtn.visibility = View.GONE
             return
         }
         if (Account.usedSeconds < 0) {
@@ -546,13 +586,105 @@ class SettingsActivity : Activity() {
             uServer.text = Usage.fmtTime(Account.usedSeconds) + " od " + Usage.fmtTime(Account.limitSeconds) +
                 " na mesec"
         }
-        uAdminBtn.visibility = if (Account.isAdminCached(this)) View.VISIBLE else View.GONE
+    }
+
+    // ---------------------------------------------------------------- ljudje in dostop (samo lastnik)
+
+    private fun loadPeople() {
+        val admin = Account.isAdminCached(this)
+        val vis = if (admin) View.VISIBLE else View.GONE
+        peopleHead.visibility = vis
+        peopleBox.visibility = vis
+        peopleAdd.visibility = vis
+        if (!admin) return
+        if (peopleBox.childCount == 0) peopleBox.addView(txt("Nalagam ...", 14f, mut, false), gap(8f))
+        val app = applicationContext
+        Thread({
+            val list = Account.people(app)
+            runOnUiThread { if (!isFinishing && !isDestroyed) renderPeople(list) }
+        }, "diktat-people").start()
+    }
+
+    private fun setPerson(email: String, enabled: Boolean, limitSeconds: Double, done: () -> Unit = {}) {
+        if (peopleBusy) return
+        peopleBusy = true
+        peopleBox.alpha = 0.5f
+        val app = applicationContext
+        Thread({
+            val res = Account.setPerson(app, email, enabled, limitSeconds)
+            runOnUiThread {
+                peopleBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                peopleBox.alpha = 1f
+                if (res.first != null) {
+                    renderPeople(res.first)
+                    done()
+                } else {
+                    Toast.makeText(this, res.second, Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "diktat-setperson").start()
+    }
+
+    private fun renderPeople(list: List<Account.Person>?) {
+        peopleBox.removeAllViews()
+        if (list == null) {
+            peopleBox.addView(txt("Seznama ni bilo mogoče naložiti. Preveri povezavo.", 14f, mut, false), gap(8f))
+            return
+        }
+        var waiting = 0
+        for (p in list) if (p.pending) waiting++
+        Account.pendingCount = waiting
+        applyAdmin()
+        if (waiting == 0) Notify.pending(applicationContext, 0, "")
+        val me = Account.email(this).lowercase()
+        for (p in list) {
+            val c = card()
+            if (p.pending) c.background = box(0xFF12292B.toInt(), teal)
+            val title = if (p.name.isNotEmpty()) p.name else p.email
+            c.addView(txt(title, 15.5f, Color.WHITE, true))
+            if (p.name.isNotEmpty()) c.addView(txt(p.email, 12.5f, mut, false), gap(1f))
+            val status = when {
+                p.pending -> "Čaka na odobritev"
+                !p.enabled -> "Izklopljen"
+                !p.registered -> "Dodan, ni se še prijavil"
+                else -> Usage.fmtTime(p.monthSeconds) + " ta mesec od " + Usage.fmtTime(p.limitSeconds) +
+                    "  ·  skupaj " + Usage.fmtTime(p.totalSeconds)
+            }
+            c.addView(txt(status, 13.5f, if (p.pending) teal else 0xFFCFC9CA.toInt(), p.pending), gap(6f))
+            if (p.email.lowercase() == me) {
+                c.addView(txt("To si ti.", 12.5f, mut, false), gap(4f))
+            } else {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val half = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+                if (p.pending) {
+                    row.addView(button("Odobri", true) { setPerson(p.email, true, 0.0) }, half())
+                    row.addView(button("Zavrni", false) { setPerson(p.email, false, 0.0) },
+                        half().apply { leftMargin = dp(8f) })
+                } else if (p.enabled) {
+                    val hours = (p.limitSeconds / 3600.0 + 0.5).toInt()
+                    val next = if (hours < 20) 20 else if (hours < 50) 50 else 5
+                    row.addView(button("Meja: $hours h", false) {
+                        setPerson(p.email, true, next * 3600.0)
+                    }, half())
+                    row.addView(button("Izklopi", false) { setPerson(p.email, false, 0.0) },
+                        half().apply { leftMargin = dp(8f) })
+                } else {
+                    row.addView(button("Vklopi", false) { setPerson(p.email, true, 0.0) }, half())
+                }
+                c.addView(row, gap(12f))
+            }
+            peopleBox.addView(c, gap(8f))
+        }
+        if (list.isEmpty()) peopleBox.addView(txt("Seznam je prazen.", 14f, mut, false), gap(8f))
     }
 
     /** Zavihek Poraba vidi samo lastnik aplikacije. Ostali imajo Nastavitve in Zasebnost. */
     private fun applyAdmin() {
         val admin = Account.isAdminCached(this)
         tabUsage.visibility = if (admin) View.VISIBLE else View.GONE
+        // stevilka ob zavihku: koliko ljudi caka na odobritev
+        tabUsage.text = if (admin && Account.pendingCount > 0) "Poraba (" + Account.pendingCount + ")" else "Poraba"
         if (!admin && currentTab == 1) showTab(0)
     }
 
@@ -560,7 +692,12 @@ class SettingsActivity : Activity() {
         val app = applicationContext
         Thread({
             Account.refresh(app)
-            runOnUiThread { if (!isFinishing && !isDestroyed) applyAdmin() }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    applyAdmin()
+                    refresh()
+                }
+            }
         }, "diktat-admin").start()
     }
 

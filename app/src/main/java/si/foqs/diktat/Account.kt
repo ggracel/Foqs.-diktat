@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import android.os.SystemClock
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
@@ -22,8 +23,6 @@ object Account {
     private const val ANON =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNnbmloZGxwcmpxcGF3dnB6bnN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU3ODAwODAsImV4cCI6MjEwMTM1NjA4MH0.HQgn-5op-0BYAMllyE3rbhwlLPILxvl1OVnqXau_33g"
 
-    const val ADMIN_URL = "https://foqs.si/diktat/admin.html"
-
     private val jsonType = "application/json".toMediaType()
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -35,11 +34,29 @@ object Account {
     class Result(val ok: Boolean, val message: String)
     class KeyResult(val key: String, val host: String, val error: String)
 
+    /** En clovek na lastnikovem seznamu. Vsebine diktiranja tu ni, samo sekunde. */
+    class Person(
+        val email: String,
+        val name: String,
+        val enabled: Boolean,
+        val pending: Boolean,
+        val limitSeconds: Double,
+        val monthSeconds: Double,
+        val totalSeconds: Double,
+        val registered: Boolean
+    )
+
     // zadnje znano stanje s streznika (za zavihek Poraba)
     @Volatile var usedSeconds: Double = -1.0
     @Volatile var limitSeconds: Double = -1.0
     @Volatile var member: Boolean = true
     @Volatile var isAdmin: Boolean = false
+
+    // ta racun caka na lastnikovo odobritev
+    @Volatile var pending: Boolean = false
+    // samo pri lastniku: koliko ljudi caka na odobritev
+    @Volatile var pendingCount: Int = 0
+    @Volatile private var lastAdminPoll: Long = 0L
 
     @Volatile private var tempKey: String = ""
     @Volatile private var tempHost: String = ""
@@ -118,6 +135,9 @@ object Account {
         usedSeconds = -1.0
         limitSeconds = -1.0
         isAdmin = false
+        pending = false
+        pendingCount = 0
+        Notify.pending(c, 0, "")
     }
 
     /** Veljaven zeton za streznik. Po potrebi ga obnovi. null: ni prijave ali ni povezave. */
@@ -163,7 +183,7 @@ object Account {
                 .build()
             client.newCall(req).execute().use { r ->
                 val o = try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
-                remember(o)
+                remember(c, o)
                 Pair(r.code, o)
             }
         } catch (e: Exception) {
@@ -171,11 +191,20 @@ object Account {
         }
     }
 
-    private fun remember(o: JSONObject) {
+    private fun remember(c: Context, o: JSONObject) {
         if (o.has("used_seconds")) usedSeconds = o.optDouble("used_seconds", -1.0)
         if (o.has("limit_seconds")) limitSeconds = o.optDouble("limit_seconds", -1.0)
         if (o.has("member")) member = o.optBoolean("member", true)
         if (o.has("is_admin")) isAdmin = o.optBoolean("is_admin", false)
+        if (o.has("pending")) pending = o.optBoolean("pending", false)
+        if (o.has("pending_count")) {
+            pendingCount = o.optInt("pending_count", 0)
+            // Lastnik dobi obvestilo, ko nekdo nov caka na odobritev.
+            // Odgovori s seznamom ljudi imena ne nosijo: tam se obvestilo samo umakne, ko nihce vec ne caka.
+            if (pendingCount == 0 || o.has("pending_latest")) {
+                Notify.pending(c.applicationContext, pendingCount, o.optString("pending_latest", ""))
+            }
+        }
     }
 
     /**
@@ -217,8 +246,18 @@ object Account {
     fun prefetch(c: Context) {
         val app = c.applicationContext
         if (!loggedIn(app)) return
+        pollAdmin(app)
         if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) return
         Thread({ sonioxKey(app) }, "diktat-prefetch").start()
+    }
+
+    /** Lastnik: ob odprtju tipkovnice pogleda, ali kdo caka na odobritev. Najvec enkrat na 10 minut. */
+    private fun pollAdmin(app: Context) {
+        if (!isAdminCached(app)) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastAdminPoll != 0L && now - lastAdminPoll < 10 * 60 * 1000L) return
+        lastAdminPoll = now
+        Thread({ refresh(app) }, "diktat-poll").start()
     }
 
     // ---------------------------------------------------------------- poraba
@@ -245,5 +284,44 @@ object Account {
         val (code, _) = call(c, JSONObject().put("action", "me"))
         if (code == 200) sp(c).edit().putBoolean("admin", isAdmin).apply()
         return code == 200
+    }
+
+    // ---------------------------------------------------------------- lastnik: ljudje in dostop
+
+    /** Seznam ljudi z dostopom in prosenj. null: ni povezave ali ni pravic. Klici izven glavne niti. */
+    fun people(c: Context): List<Person>? {
+        val (code, o) = call(c, JSONObject().put("action", "admin_list"))
+        return if (code == 200) parsePeople(o) else null
+    }
+
+    /** Odobri, vklopi, izklopi ali doda cloveka. limitSeconds <= 0: meja ostane, kot je. Vrne nov seznam. */
+    fun setPerson(c: Context, email: String, enabled: Boolean, limitSeconds: Double): Pair<List<Person>?, String> {
+        val body = JSONObject().put("action", "admin_set").put("email", email.trim()).put("enabled", enabled)
+        if (limitSeconds > 0) body.put("limit_seconds", limitSeconds)
+        val (code, o) = call(c, body)
+        if (code == 200) return Pair(parsePeople(o), "")
+        val msg = if (code == 0) "Ni povezave s strežnikom." else o.optString("message", "Ni šlo (koda $code).")
+        return Pair(null, msg)
+    }
+
+    private fun parsePeople(o: JSONObject): List<Person> {
+        val out = ArrayList<Person>()
+        val arr = o.optJSONArray("people") ?: return out
+        for (i in 0 until arr.length()) {
+            val p = arr.optJSONObject(i) ?: continue
+            out.add(
+                Person(
+                    p.optString("email"),
+                    if (p.isNull("name")) "" else p.optString("name"),
+                    p.optBoolean("enabled", false),
+                    p.optBoolean("pending", false),
+                    p.optDouble("monthly_limit_seconds", 0.0),
+                    p.optDouble("month_seconds", 0.0),
+                    p.optDouble("total_seconds", 0.0),
+                    p.optBoolean("registered", false)
+                )
+            )
+        }
+        return out
     }
 }

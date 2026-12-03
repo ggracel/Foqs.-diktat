@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
@@ -39,6 +40,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var micRow: TextView
     private lateinit var a11yRow: TextView
+    private lateinit var alwaysRow: TextView
     private lateinit var accRow: TextView
     private lateinit var accBtn: Button
     private lateinit var uServer: TextView
@@ -140,6 +142,14 @@ class SettingsActivity : Activity() {
         col.addView(
             txt(
                 "Če je stikalo sivo: Nastavitve - Aplikacije - foqs. diktat - tri pikice - Dovoli omejene nastavitve.",
+                12.5f, mut, false
+            ), gap(8f)
+        )
+        alwaysRow = statusRow("Stalno delovanje") { askAlwaysOn() }
+        col.addView(alwaysRow, gap(8f))
+        col.addView(
+            txt(
+                "Da mikrofon ne izgine, ko aplikacije nekaj časa ne uporabljaš. V ozadju samo čaka na tipkovnico, zato porabi manj kot 1 % baterije na dan.",
                 12.5f, mut, false
             ), gap(8f)
         )
@@ -285,6 +295,34 @@ class SettingsActivity : Activity() {
     private fun ready() =
         micOk() && DiktatA11yService.instance != null && Prefs.hasKeySource(this)
 
+    /** Ali je aplikacija izvzeta iz varcevanja z baterijo (na Samsungu: Baterija - Neomejeno). */
+    private fun alwaysOn(): Boolean = try {
+        getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+    } catch (_: Exception) {
+        false
+    }
+
+    /** En tap: sistemsko okno "Dovoli". Ce ga telefon ne pozna, odpre podatke o aplikaciji. */
+    private fun askAlwaysOn() {
+        if (alwaysOn()) {
+            Toast.makeText(this, "Že dovoljeno", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                )
+                Toast.makeText(this, "Baterija - izberi Neomejeno", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun askMic() {
         val list = ArrayList<String>()
         list.add(Manifest.permission.RECORD_AUDIO)
@@ -296,6 +334,7 @@ class SettingsActivity : Activity() {
     private fun refresh() {
         mark(micRow, "Mikrofon", micOk())
         mark(a11yRow, "Vpis v druge aplikacije", DiktatA11yService.instance != null)
+        mark(alwaysRow, "Stalno delovanje", alwaysOn())
         if (Account.loggedIn(this)) {
             if (Account.pending) {
                 accRow.text = "\u25CB  " + Account.email(this) + ": čaka na odobritev"

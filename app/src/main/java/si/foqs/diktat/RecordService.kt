@@ -100,6 +100,10 @@ class RecordService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Podrobnosti o racunu pri ponudniku vidi samo lastnik. Ostali dobijo nevtralno sporocilo. */
+    private fun ownerOnly(detail: String): String =
+        if (Account.isAdminCached(applicationContext)) detail else "Diktiranje trenutno ni na voljo"
+
     private fun goForeground(): Boolean {
         return try {
             val nm = getSystemService(NotificationManager::class.java)
@@ -306,10 +310,10 @@ class RecordService : Service() {
             if (o.has("error_code")) {
                 val code = o.optInt("error_code")
                 val msg = when (code) {
-                    401 -> "Napačen Soniox ključ ali regija"
-                    402 -> "Na Soniox računu ni kredita"
+                    401 -> ownerOnly("Napačen Soniox ključ ali regija")
+                    402 -> ownerOnly("Na Soniox računu ni kredita")
                     429 -> "Preveč zahtev, poskusi čez minuto"
-                    else -> "Soniox napaka $code"
+                    else -> ownerOnly("Soniox napaka $code")
                 }
                 main.post { if (session == mySession) failOrSalvage(msg) }
                 return
@@ -348,9 +352,9 @@ class RecordService : Service() {
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val msg = when (response?.code) {
-                401, 403 -> "Napačen Soniox ključ ali regija"
-                402 -> "Na Soniox računu ni kredita"
-                else -> "Ni povezave s Sonioxom"
+                401, 403 -> ownerOnly("Napačen Soniox ključ ali regija")
+                402 -> ownerOnly("Na Soniox računu ni kredita")
+                else -> "Ni povezave. Poskusi znova."
             }
             main.post { if (session == mySession) failOrSalvage(msg) }
         }

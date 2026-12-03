@@ -67,6 +67,9 @@ class RecordService : Service() {
     private var liveBroken = false
     private var delivered = true
     private var session = 0
+    @Volatile private var audioBytes = 0L
+    @Volatile private var everOpen = false
+    private var accountMode = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,9 +121,9 @@ class RecordService : Service() {
     // ---------------------------------------------------------------- zacetek
 
     private fun begin() {
-        val key = Prefs.key(this)
-        if (key.isEmpty()) {
-            fail("Manjka Soniox ključ")
+        val ownKey = Prefs.key(this)
+        if (ownKey.isEmpty() && !Account.loggedIn(this)) {
+            fail("Najprej se prijavi")
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -140,6 +143,8 @@ class RecordService : Service() {
         }
         liveInserted = 0
         liveBroken = false
+        audioBytes = 0L
+        everOpen = false
         delivered = false
         recording = true
         Dictation.preview = ""
@@ -149,14 +154,37 @@ class RecordService : Service() {
         Dictation.set(Dictation.State.LISTENING)
         Dictation.buzz(this, false)
 
+        // Mikrofon zacne takoj, zvok se hrani, dokler povezava ne stece.
+        audioThread = Thread({ recordLoop(mySession) }, "diktat-mic").also { it.start() }
+
+        if (ownKey.isNotEmpty()) {
+            accountMode = false
+            connect(mySession, ownKey, Prefs.host(this))
+        } else {
+            accountMode = true
+            val app = applicationContext
+            Thread({
+                val r = Account.sonioxKey(app)
+                main.post {
+                    if (session != mySession || delivered) return@post
+                    if (r.key.isEmpty()) {
+                        recording = false
+                        fail(r.error)
+                    } else {
+                        connect(mySession, r.key, r.host)
+                    }
+                }
+            }, "diktat-key").start()
+        }
+        main.postDelayed({ if (session == mySession) stopDictation() }, MAX_MS)
+    }
+
+    private fun connect(mySession: Int, key: String, host: String) {
         val req = Request.Builder()
-            .url("wss://" + Prefs.host(this) + "/transcribe-websocket")
+            .url("wss://$host/transcribe-websocket")
             .header("Authorization", "Bearer $key")
             .build()
         ws = client.newWebSocket(req, Listener(mySession))
-
-        audioThread = Thread({ recordLoop(mySession) }, "diktat-mic").also { it.start() }
-        main.postDelayed({ if (session == mySession) stopDictation() }, MAX_MS)
     }
 
     @SuppressLint("MissingPermission")
@@ -180,6 +208,7 @@ class RecordService : Service() {
                 while (recording && session == mySession) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n > 0) {
+                        audioBytes += n
                         Dictation.level = rms(buf, n)
                         sendAudio(buf.copyOf(n))
                     } else if (n < 0) {
@@ -267,6 +296,7 @@ class RecordService : Service() {
                 for (c in pending) webSocket.send(c.toByteString(0, c.size))
                 pending.clear()
                 wsOpen = true
+                everOpen = true
                 if (endRequested && !endSent) {
                     endSent = true
                     webSocket.send("")
@@ -372,8 +402,14 @@ class RecordService : Service() {
                 ok = svc.insert(full, true)
             }
         }
-        // V odlozisce gre vedno celoten tekst, da ga lahko prilepis se kam.
-        DiktatA11yService.copy(this, full)
+        if (ok && Prefs.clearClip(this)) {
+            // Zasebnost: po uspesnem vpisu tekst ne ostane v odloziscu.
+            DiktatA11yService.clearClipSoon(this)
+        } else {
+            // Celoten tekst gre v odlozisce, da ga lahko prilepis sam ali se kam drugam.
+            DiktatA11yService.copy(this, full)
+        }
+        if (ok) Prefs.setTested(this, true)
 
         Dictation.preview = full.takeLast(110)
         Dictation.set(if (ok) Dictation.State.DONE else Dictation.State.COPIED)
@@ -400,7 +436,19 @@ class RecordService : Service() {
         finishService()
     }
 
+    /** 16 kHz, 16 bitov, mono = 32.000 bajtov na sekundo. Steje samo, ce je povezava res stekla. */
+    private fun recordUsage() {
+        if (everOpen && audioBytes > 0L) {
+            val secs = audioBytes / 32000.0
+            Usage.add(this, secs)
+            if (accountMode) Account.report(this, secs)
+        }
+        audioBytes = 0L
+        everOpen = false
+    }
+
     private fun finishService() {
+        recordUsage()
         session++
         main.removeCallbacksAndMessages(null)
         try { ws?.close(1000, null) } catch (_: Exception) {}

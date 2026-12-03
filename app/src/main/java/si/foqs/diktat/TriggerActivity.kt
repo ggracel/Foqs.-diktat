@@ -21,7 +21,7 @@ class TriggerActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         val svc = DiktatA11yService.instance
-        val ready = Prefs.key(this).isNotEmpty() &&
+        val ready = Prefs.hasKeySource(this) &&
             svc != null &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -29,8 +29,16 @@ class TriggerActivity : Activity() {
             Dictation.state == Dictation.State.FINISHING
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
 
-        if (!ready) {
-            openSettings()
+        if (!Prefs.hasKeySource(this)) {
+            // Ni prijave: najprej prijavno okno.
+            startActivity(
+                Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } else if (!ready) {
+            // Nekaj se manjka: vodic pokaze tocno kateri korak.
+            startActivity(
+                Intent(this, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         } else if (!busy && !force && svc != null && svc.onHomeScreen() && !svc.hasInput()) {
             // Tap na ikono z domacega zaslona: tam ni kam pisati, zato odpremo nastavitve.
             openSettings()

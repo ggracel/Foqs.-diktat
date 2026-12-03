@@ -33,6 +33,19 @@ object Prefs {
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 
+    /** Po uspesnem vpisu pocisti odlozisce, da tekst ne ostane tam. */
+    fun clearClip(c: Context): Boolean = sp(c).getBoolean("clearClip", false)
+    fun setClearClip(c: Context, v: Boolean) = sp(c).edit().putBoolean("clearClip", v).apply()
+
+    /** Vodic: uporabnik je potrdil nastavitev stranskega gumba oziroma opravil prvi preizkus. */
+    fun sideDone(c: Context): Boolean = sp(c).getBoolean("sideDone", false)
+    fun setSideDone(c: Context, v: Boolean) = sp(c).edit().putBoolean("sideDone", v).apply()
+    fun tested(c: Context): Boolean = sp(c).getBoolean("tested", false)
+    fun setTested(c: Context, v: Boolean) = sp(c).edit().putBoolean("tested", v).apply()
+
+    /** Ali ima aplikacija od kod dobiti Soniox kljuc: lasten kljuc ali foqs. racun. */
+    fun hasKeySource(c: Context): Boolean = key(c).isNotEmpty() || Account.loggedIn(c)
+
     fun bubbleX(c: Context): Int = sp(c).getInt("bx", -1)
     fun bubbleY(c: Context): Int = sp(c).getInt("by", -1)
     fun setBubblePos(c: Context, x: Int, y: Int) =

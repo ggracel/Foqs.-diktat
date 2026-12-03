@@ -24,12 +24,25 @@ class DiktatA11yService : AccessibilityService() {
     companion object {
         @Volatile var instance: DiktatA11yService? = null
 
+        private val clipHandler = Handler(Looper.getMainLooper())
+
         fun copy(c: Context, text: String) {
             try {
                 val cm = c.getSystemService(ClipboardManager::class.java)
                 cm.setPrimaryClip(ClipData.newPlainText("foqs. diktat", text))
             } catch (_: Exception) {
             }
+        }
+
+        /** Pocisti odlozisce cez dobro sekundo, ko je lepljenje ze koncano. */
+        fun clearClipSoon(c: Context) {
+            val app = c.applicationContext
+            clipHandler.postDelayed({
+                try {
+                    app.getSystemService(ClipboardManager::class.java).clearPrimaryClip()
+                } catch (_: Exception) {
+                }
+            }, 1200)
         }
     }
 
@@ -43,6 +56,7 @@ class DiktatA11yService : AccessibilityService() {
             it.attach()
             it.setKeyboard(keyboardTop())
         }
+        Account.prefetch(this)
     }
 
     private val checkKeyboard = Runnable { overlay?.setKeyboard(keyboardTop()) }

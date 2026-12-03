@@ -343,6 +343,8 @@ class Overlay(private val svc: DiktatA11yService) {
 
     /** Klice storitev, ko se tipkovnica odpre ali zapre. top = -1: zaprta. */
     fun setKeyboard(top: Int) {
+        // Tipkovnica se je odprla: verjetno bo kdo diktiral, zato kljuc pripravimo vnaprej.
+        if (top >= 0 && kbTop < 0) Account.prefetch(svc)
         kbTop = top
         refreshBubble()
     }

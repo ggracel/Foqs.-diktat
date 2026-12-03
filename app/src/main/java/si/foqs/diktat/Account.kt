@@ -1,0 +1,242 @@
+package si.foqs.diktat
+
+import android.content.Context
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+/**
+ * foqs. racun: ista prijava kot pri ostalih foqs. aplikacijah (Supabase).
+ * Po prijavi streznik izda zacasen Soniox kljuc, zato pravega kljuca na telefonu ni.
+ * Strezniku se sporoci samo stevilo sekund govora, nikoli besedilo.
+ */
+object Account {
+
+    private const val BASE = "https://cgnihdlprjqpawvpznsw.supabase.co"
+
+    // Javni (anon) kljuc. Namenjen je vgradnji v aplikacije, dostop omejujejo pravila v bazi.
+    private const val ANON =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNnbmloZGxwcmpxcGF3dnB6bnN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU3ODAwODAsImV4cCI6MjEwMTM1NjA4MH0.HQgn-5op-0BYAMllyE3rbhwlLPILxvl1OVnqXau_33g"
+
+    const val ADMIN_URL = "https://foqs.si/diktat/admin.html"
+
+    private val jsonType = "application/json".toMediaType()
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    class Result(val ok: Boolean, val message: String)
+    class KeyResult(val key: String, val host: String, val error: String)
+
+    // zadnje znano stanje s streznika (za zavihek Poraba)
+    @Volatile var usedSeconds: Double = -1.0
+    @Volatile var limitSeconds: Double = -1.0
+    @Volatile var member: Boolean = true
+    @Volatile var isAdmin: Boolean = false
+
+    @Volatile private var tempKey: String = ""
+    @Volatile private var tempHost: String = ""
+    @Volatile private var tempUntil: Long = 0L
+    private val keyLock = Any()
+    private val tokenLock = Any()
+
+    private fun sp(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+
+    fun email(c: Context): String = sp(c).getString("email", "") ?: ""
+    fun loggedIn(c: Context): Boolean = (sp(c).getString("refresh", "") ?: "").isNotEmpty()
+
+    // ---------------------------------------------------------------- prijava (klici izven glavne niti)
+
+    fun signIn(c: Context, email: String, password: String): Result {
+        val body = JSONObject().put("email", email.trim()).put("password", password)
+        return session(c, "$BASE/auth/v1/token?grant_type=password", body, email.trim())
+    }
+
+    fun signUp(c: Context, name: String, email: String, password: String): Result {
+        val body = JSONObject().put("email", email.trim()).put("password", password)
+            .put("data", JSONObject().put("name", name.trim()))
+        return session(c, "$BASE/auth/v1/signup", body, email.trim())
+    }
+
+    private fun session(c: Context, url: String, body: JSONObject, email: String): Result {
+        return try {
+            val req = Request.Builder().url(url)
+                .header("apikey", ANON)
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            client.newCall(req).execute().use { r ->
+                val o = try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
+                if (r.isSuccessful && o.optString("access_token").isNotEmpty()) {
+                    save(c, o, email)
+                    Result(true, "")
+                } else if (r.isSuccessful) {
+                    Result(false, "Račun je ustvarjen. Potrdi e-pošto in se prijavi.")
+                } else {
+                    Result(false, explain(o, r.code))
+                }
+            }
+        } catch (e: Exception) {
+            Result(false, "Ni povezave. Preveri internet.")
+        }
+    }
+
+    private fun explain(o: JSONObject, code: Int): String {
+        val ec = o.optString("error_code", o.optString("error", ""))
+        val msg = o.optString("msg", o.optString("error_description", ""))
+        return when {
+            ec == "invalid_credentials" || msg.contains("Invalid login", true) -> "Napačen e-naslov ali geslo."
+            ec == "user_already_exists" || msg.contains("already registered", true) ->
+                "Ta e-naslov že ima račun. Izberi Prijava."
+            ec == "weak_password" || msg.contains("Password should", true) -> "Geslo mora imeti vsaj 6 znakov."
+            ec == "validation_failed" || msg.contains("valid email", true) -> "E-naslov ni veljaven."
+            code == 429 -> "Preveč poskusov. Počakaj minuto."
+            else -> "Ni šlo (koda $code)."
+        }
+    }
+
+    private fun save(c: Context, o: JSONObject, email: String) {
+        val expires = System.currentTimeMillis() + o.optLong("expires_in", 3600L) * 1000L
+        sp(c).edit()
+            .putString("access", o.optString("access_token"))
+            .putString("refresh", o.optString("refresh_token"))
+            .putLong("expires", expires)
+            .putString("email", o.optJSONObject("user")?.optString("email", email) ?: email)
+            .apply()
+    }
+
+    fun signOut(c: Context) {
+        sp(c).edit().clear().apply()
+        tempKey = ""
+        tempUntil = 0L
+        usedSeconds = -1.0
+        limitSeconds = -1.0
+        isAdmin = false
+    }
+
+    /** Veljaven zeton za streznik. Po potrebi ga obnovi. null: ni prijave ali ni povezave. */
+    private fun accessToken(c: Context): String? {
+        synchronized(tokenLock) {
+            val p = sp(c)
+            val access = p.getString("access", "") ?: ""
+            if (access.isNotEmpty() && p.getLong("expires", 0L) - 60_000L > System.currentTimeMillis()) {
+                return access
+            }
+            val refresh = p.getString("refresh", "") ?: ""
+            if (refresh.isEmpty()) return null
+            return try {
+                val req = Request.Builder().url("$BASE/auth/v1/token?grant_type=refresh_token")
+                    .header("apikey", ANON)
+                    .post(JSONObject().put("refresh_token", refresh).toString().toRequestBody(jsonType))
+                    .build()
+                client.newCall(req).execute().use { r ->
+                    val o = try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
+                    if (r.isSuccessful && o.optString("access_token").isNotEmpty()) {
+                        save(c, o, email(c))
+                        o.optString("access_token")
+                    } else {
+                        // Zeton za obnovo ne velja vec: uporabnik se mora prijaviti znova.
+                        if (r.code == 400 || r.code == 401) signOut(c)
+                        null
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Klic edge funkcije diktat. Vrne (koda, odgovor). Koda 0: ni povezave ali ni prijave. */
+    private fun call(c: Context, body: JSONObject): Pair<Int, JSONObject> {
+        val token = accessToken(c) ?: return Pair(0, JSONObject())
+        return try {
+            val req = Request.Builder().url("$BASE/functions/v1/diktat")
+                .header("apikey", ANON)
+                .header("Authorization", "Bearer $token")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            client.newCall(req).execute().use { r ->
+                val o = try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
+                remember(o)
+                Pair(r.code, o)
+            }
+        } catch (e: Exception) {
+            Pair(0, JSONObject())
+        }
+    }
+
+    private fun remember(o: JSONObject) {
+        if (o.has("used_seconds")) usedSeconds = o.optDouble("used_seconds", -1.0)
+        if (o.has("limit_seconds")) limitSeconds = o.optDouble("limit_seconds", -1.0)
+        if (o.has("member")) member = o.optBoolean("member", true)
+        if (o.has("is_admin")) isAdmin = o.optBoolean("is_admin", false)
+    }
+
+    // ---------------------------------------------------------------- Soniox kljuc
+
+    /** Zacasen Soniox kljuc. Hrani se samo v pomnilniku in velja najvec eno uro. Klici izven glavne niti. */
+    fun sonioxKey(c: Context): KeyResult {
+        synchronized(keyLock) {
+            if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) {
+                return KeyResult(tempKey, tempHost, "")
+            }
+            if (!loggedIn(c)) return KeyResult("", "", "Najprej se prijavi")
+            val (code, o) = call(c, JSONObject().put("action", "key"))
+            if (code == 200 && o.optString("api_key").isNotEmpty()) {
+                tempKey = o.optString("api_key")
+                tempHost = o.optString("host", "stt-rt.soniox.com")
+                tempUntil = try {
+                    Instant.parse(o.optString("expires_at")).toEpochMilli()
+                } catch (_: Exception) {
+                    System.currentTimeMillis() + 50 * 60 * 1000L
+                }
+                return KeyResult(tempKey, tempHost, "")
+            }
+            val msg = when {
+                code == 0 && !loggedIn(c) -> "Prijava je potekla"
+                code == 0 -> "Ni povezave s strežnikom"
+                else -> o.optString("message", "Strežnik je zavrnil zahtevo ($code)")
+            }
+            return KeyResult("", "", msg)
+        }
+    }
+
+    /** Kljuc pripravi vnaprej (ko se odpre tipkovnica), da prvi stavek ne caka. */
+    fun prefetch(c: Context) {
+        val app = c.applicationContext
+        if (!loggedIn(app) || Prefs.key(app).isNotEmpty()) return
+        if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) return
+        Thread({ sonioxKey(app) }, "diktat-prefetch").start()
+    }
+
+    // ---------------------------------------------------------------- poraba
+
+    /** Strezniku sporoci sekunde govora. Ce ne gre, jih shrani in poslje naslednjic. */
+    fun report(c: Context, seconds: Double) {
+        val app = c.applicationContext
+        if (!loggedIn(app)) return
+        Thread({
+            val p = sp(app)
+            val total = seconds + p.getFloat("pending", 0f).toDouble()
+            if (total <= 0.0) return@Thread
+            // najvec 1 ura na klic, ostanek pocaka
+            val send = minOf(total, 3600.0)
+            val (code, _) = call(app, JSONObject().put("action", "usage").put("seconds", send))
+            val left = if (code == 200) total - send else total
+            p.edit().putFloat("pending", left.toFloat()).apply()
+        }, "diktat-report").start()
+    }
+
+    /** Osvezi stanje racuna (clanstvo, poraba, meja). Klici izven glavne niti. */
+    fun refresh(c: Context): Boolean {
+        if (!loggedIn(c)) return false
+        val (code, _) = call(c, JSONObject().put("action", "me"))
+        return code == 200
+    }
+}

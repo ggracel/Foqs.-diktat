@@ -179,6 +179,31 @@ li.doing .ck{border-color:var(--amber);box-shadow:0 0 0 4px rgba(240,180,90,.14)
 .legend span.g{margin-right:10px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:16px;align-items:center}
 
+/* deljenje */
+.mx{width:100%;border-collapse:collapse;font-size:14.5px}
+.mx th{font:600 11.5px var(--b);letter-spacing:.07em;text-transform:uppercase;color:var(--dim);padding:10px 8px;border-bottom:1px solid var(--line);text-align:center}
+.mx th:first-child{text-align:left}
+.mx th.rec{color:var(--teal)}
+.mx td{padding:11px 8px;border-bottom:1px solid var(--line);text-align:center;color:var(--dim)}
+.mx td:first-child{text-align:left;color:#e6e2e3}
+.mx tr:last-child td{border-bottom:0;font-weight:700;color:#fff}
+.mx .y{color:var(--amber);font-weight:700}.mx .n{color:var(--teal);font-weight:700}
+.lvl{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.lvl.rec{border-color:rgba(70,190,197,.6);box-shadow:0 0 50px -24px rgba(70,190,197,.7)}
+.lvl .hd{display:flex;align-items:baseline;gap:10px}
+.lvl .hd b{font-family:var(--h);font-weight:400;font-size:22px;color:var(--teal)}
+.lvl ul{margin:0;padding-left:18px;color:#cfc9ca;font-size:14.5px}
+.lvl li{margin:5px 0}
+.lvl .facts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:auto}
+.lvl .facts div{background:#141112;border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.lvl .facts span{display:block;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.lvl .facts em{font-style:normal;font-weight:700;font-size:13.5px;color:#fff}
+.flowx{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.flowx .nd{flex:1;min-width:130px;background:#141112;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13.5px;color:#cfc9ca}
+.flowx .nd b{display:block;font-size:14px;margin-bottom:2px}
+.flowx .ar{align-self:center;color:var(--teal)}
+@media (max-width:860px){.lvl .facts{grid-template-columns:1fr}.mx{font-size:13px}.mx th,.mx td{padding:9px 4px}.flowx .ar{display:none}}
+
 /* accordion */
 .acc{display:flex;flex-direction:column;gap:10px}
 .it{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;transition:border-color .3s}
@@ -254,8 +279,9 @@ li.doing .ck{border-color:var(--amber);box-shadow:0 0 0 4px rgba(240,180,90,.14)
     <button data-p="pregled" class="on">Pregled</button>
     <button data-p="izgled">Izgled</button>
     <button data-p="plan">Plan</button>
-    <button data-p="odtebe">Od tebe <span class="n">4</span></button>
-    <button data-p="vprasanja">Vprašanja</button>
+    <button data-p="deljenje">Deljenje <span class="n">novo</span></button>
+    <button data-p="odtebe">Od tebe <span class="n">5</span></button>
+    <button data-p="vprasanja">Odločitve</button>
   </nav>
 </div></header>
 
@@ -387,17 +413,117 @@ li.doing .ck{border-color:var(--amber);box-shadow:0 0 0 4px rgba(240,180,90,.14)
     <div class="bar"><i id="bar"></i></div>
     <small id="pcount"></small>
   </div>
-  <div class="note tl now rise"><b>Zdaj je na vrsti:</b> ti narediš GitHub repozitorij in push (zavihek <span class="t">Od tebe</span>, točka 2). Koda je v mapi <b>Foqs./diktat</b>. Napisana je, <span class="t">prevedena in preizkušena pa še ni</span>, to pokaže prvi build na GitHubu. Če pade, mi pošlješ posnetek napake in popravim.</div>
+  <div class="note tl now rise"><b>Zdaj je na vrsti:</b> v mapi čaka <span class="t">verzija 0.6</span> s prijavo, vodičem, porabo in posodobitvami. Strežnik v Supabase je že postavljen. Na telefonu še nič od tega ni preizkušeno. Tvojih pet korakov je v zavihku <span class="t">Od tebe</span>, začni s Soniox ključem v Supabase.</div>
   <div class="legend rise"><span><span class="who ti">TI</span> narediš ti</span><span><span class="who jaz">JAZ</span> naredim jaz</span><span><span class="who sk">SKUPAJ</span> ti testiraš, jaz popravljam</span></div>
   <div class="phases rise" id="phases"></div>
+</section>
+
+<!-- ============ DELJENJE ============ -->
+<section class="pane" id="deljenje">
+  <div class="rise">
+    <div class="eyebrow">Predlog · 3. 12. 2026</div>
+    <h1>Kako aplikacijo varno in enostavno daš prijateljem</h1>
+    <p class="lead">Kratek odgovor: <b>varnostnim korakom na telefonu se izven Play Store ne da izogniti</b>, lahko pa prijatelja vodiva skozi njih in <span class="t">ključ povsem umakneva</span>. Brez opozoril gre samo prek Play Store.</p>
+  </div>
+
+  <div class="sec rise">
+    <h2>Zakaj svojega ključa raje ne deliš</h2>
+    <div class="grid3">
+      <div class="card"><span class="tag no">Tveganje</span><h3>Kdor ima ključ, troši tvoj kredit</h3><p>Ključ dela povsod, ne le v tej aplikaciji. Če ga prijatelj prepošlje ali izgubi telefon, ga uporablja kdorkoli.</p></div>
+      <div class="card"><span class="tag no">Tveganje</span><h3>Enemu ga ne moreš vzeti</h3><p>Ključ lahko samo zbrišeš. Potem neha delati <b>vsem</b>, tudi tebi, in ga moraš vsem razdeliti znova.</p></div>
+      <div class="card"><span class="tag keep">Rešitev</span><h3>Prijava, ključ pride sam</h3><p>Prijatelj se prijavi s foqs. računom. Aplikacija dobi <b>začasen ključ, ki velja največ eno uro</b>. Pravega ključa nikoli ne vidi.</p></div>
+    </div>
+  </div>
+
+  <div class="sec rise">
+    <h2>Tri stopnje, vsaka gradi na prejšnji</h2>
+    <p class="sub">Priporočam, da narediva 1 in 2 skupaj. Stopnja 3 ima smisel, ko aplikacija dela pri prijateljih.</p>
+    <div class="grid3">
+      <div class="lvl">
+        <div class="hd"><b>1</b><h3>Vodič in stran za prenos</h3></div>
+        <ul>
+          <li>Stran <b>foqs.si/diktat</b> z enim gumbom Prenesi in slikami korakov</li>
+          <li>V aplikaciji vodič: vsak korak ima gumb, ki odpre <b>točno pravo stran</b> v nastavitvah</li>
+          <li>Vodič sam zazna, da je korak narejen, in pokaže naslednjega</li>
+        </ul>
+        <div class="facts"><div><span>Strošek</span><em>0 €</em></div><div><span>Tvoje delo</span><em>nič</em></div><div><span>Moje delo</span><em>1 seja</em></div></div>
+      </div>
+      <div class="lvl rec">
+        <div class="hd"><b>2</b><h3>Prijava s foqs. računom</h3><span class="tag keep" style="margin:0 0 0 auto">predlog</span></div>
+        <ul>
+          <li>Enaka prijava kot pri Ura+ in Romi</li>
+          <li>Ključa ni treba vpisovati, pride s strežnika</li>
+          <li>Ti določiš, <b>kdo sme</b>, in ga z enim klikom odstraniš</li>
+          <li>Vidiš <b>porabo po osebi</b> in lahko nastaviš mesečno mejo</li>
+        </ul>
+        <div class="facts"><div><span>Strošek</span><em>0 €</em></div><div><span>Tvoje delo</span><em>5 min</em></div><div><span>Moje delo</span><em>1 do 2 seji</em></div></div>
+      </div>
+      <div class="lvl">
+        <div class="hd"><b>3</b><h3>Play Store, interni test</h3></div>
+        <ul>
+          <li>Prijatelj namesti iz Play Store prek tvoje povezave</li>
+          <li><b>Odpadejo</b> blokiranje, Play Protect in omejene nastavitve</li>
+          <li>Posodobitve pridejo same</li>
+          <li>Google mora odobriti uporabo dostopnosti. Tega ne morem zagotoviti vnaprej</li>
+        </ul>
+        <div class="facts"><div><span>Strošek</span><em>25 $ enkrat</em></div><div><span>Tvoje delo</span><em>1 do 2 uri</em></div><div><span>Čakanje</span><em>več dni</em></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec rise">
+    <h2>Kaj mora narediti prijatelj</h2>
+    <p class="sub">Rumena pika pomeni, da korak mora narediti. Modra črta pomeni, da odpade.</p>
+    <div class="card" style="padding:8px 12px;overflow-x:auto">
+      <table class="mx">
+        <tr><th>Korak</th><th>Danes</th><th class="rec">Stopnji 1 + 2</th><th>+ Play Store</th></tr>
+        <tr><td>Poišče APK na GitHubu</td><td class="y">●</td><td class="n">-</td><td class="n">-</td></tr>
+        <tr><td>Odpre tvojo povezavo in prenese</td><td class="n">-</td><td class="y">●</td><td class="y">●</td></tr>
+        <tr><td>Izklopi Samodejno blokiranje</td><td class="y">●</td><td class="y">● z vodičem</td><td class="n">-</td></tr>
+        <tr><td>Obide Play Protect</td><td class="y">●</td><td class="y">● z vodičem</td><td class="n">-</td></tr>
+        <tr><td>Dovoli mikrofon</td><td class="y">●</td><td class="y">●</td><td class="y">●</td></tr>
+        <tr><td>Dovoli omejene nastavitve</td><td class="y">●</td><td class="y">● z vodičem</td><td class="n">-</td></tr>
+        <tr><td>Vklopi dostopnost</td><td class="y">●</td><td class="y">●</td><td class="y">●</td></tr>
+        <tr><td>Dobi ključ od tebe in ga prilepi</td><td class="y">●</td><td class="n">-</td><td class="n">-</td></tr>
+        <tr><td>Prijava z e-pošto</td><td class="n">-</td><td class="y">●</td><td class="y">●</td></tr>
+        <tr><td>Nastavi stranski gumb</td><td class="y">●</td><td class="y">● z vodičem</td><td class="y">● z vodičem</td></tr>
+        <tr><td>Skupaj korakov</td><td>8, sam</td><td>8, voden</td><td>5, voden</td></tr>
+      </table>
+    </div>
+    <div class="note" style="margin-top:14px"><b>Pošteno:</b> stopnji 1 in 2 ne zmanjšata števila korakov, ampak to, kolikokrat se prijatelj izgubi, in odstranita deljenje ključa. Število korakov zmanjša šele Play Store.</div>
+  </div>
+
+  <div class="sec rise">
+    <h2>Kako bi delala prijava</h2>
+    <div class="flowx">
+      <div class="nd"><b>1. Prijava</b>Prijatelj vpiše e-pošto in kodo, enkrat.</div><span class="ar">→</span>
+      <div class="nd"><b>2. Preverjanje</b>Tvoj Supabase pogleda, ali je na seznamu in pod mesečno mejo.</div><span class="ar">→</span>
+      <div class="nd"><b>3. Začasen ključ</b>Supabase od Sonioxa dobi ključ za največ eno uro in ga da aplikaciji.</div><span class="ar">→</span>
+      <div class="nd"><b>4. Diktiranje</b>Kot danes. Po koncu aplikacija sporoči, koliko sekund je šlo.</div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card"><h3>Kaj dobiš ti</h3><ul><li>Seznam ljudi z gumbom vklopi ali izklopi</li><li>Porabo po osebi, na dan in mesec</li><li>Mesečno mejo na osebo</li><li>Tvoj pravi ključ je samo na strežniku</li></ul></div>
+      <div class="card"><h3>Kaj rabim od tebe</h3><ul><li>Soniox ključ prilepiš v Supabase kot skrivnost (2 min, pokažem kje)</li><li>E-naslove prijateljev</li><li>Potrditev, kateri Supabase projekt uporabiva (tisti od foqs.si)</li></ul></div>
+    </div>
+  </div>
+
+  <div class="sec rise">
+    <h2>Poraba: kaj je narejeno in kaj pride s prijavo</h2>
+    <div class="grid2">
+      <div class="card"><span class="tag keep">V verziji 0.5</span><h3>Zavihek Poraba v aplikaciji</h3><ul><li>Čas govora danes, zadnjih 7 dni, ta mesec in skupaj</li><li>Strošek po ceni <b>0,12 $ na uro</b></li><li>Graf zadnjih 14 dni</li><li>Stanje: vpišeš znesek iz Soniox konzole, aplikacija odšteva</li></ul></div>
+      <div class="card"><span class="tag new">Omejitev</span><h3>Zakaj je to ocena</h3><ul><li>Soniox nima javnega dostopa do stanja, zato ga aplikacija ne more prebrati sama</li><li>Šteje samo ta telefon. Kdor uporablja isti ključ, se tu ne vidi</li><li>S prijavo to odpade: vsa poraba gre prek tvojega strežnika in jo vidiš po osebi</li></ul></div>
+    </div>
+  </div>
+
+  <div class="sec rise"><div class="note tl"><b>Naslednje:</b> odpri zavihek <span class="t">Odločitve</span>, klikni štiri odgovore in mi jih pošlji. Po njih začnem s stopnjo, ki jo izbereš.</div></div>
 </section>
 
 <!-- ============ OD TEBE ============ -->
 <section class="pane" id="odtebe">
   <div class="rise">
     <div class="eyebrow">Kaj rabim od tebe</div>
-    <h1>Ena je narejena, zdaj je na vrsti druga</h1>
-    <p class="lead">Klikni na vrstico in dobiš točne korake. <b>Zdaj</b> rabim točko 2, GitHub push.</p>
+    <h1>Pet stvari, da prijava in vodič zaživita</h1>
+    <p class="lead">Klikni na vrstico in dobiš točne korake. Pojdi po vrsti, skupaj okoli 15 minut.</p>
   </div>
   <div class="sec acc rise" id="acc" style="margin-top:34px"></div>
   <div class="sec rise"><div class="note"><b>Ključev ne lepi v chat.</b> Soniox ključ vpišeš samo v aplikacijo na telefonu. Jaz ga nikoli ne rabim videti.</div></div>
@@ -406,12 +532,12 @@ li.doing .ck{border-color:var(--amber);box-shadow:0 0 0 4px rgba(240,180,90,.14)
 <!-- ============ VPRASANJA ============ -->
 <section class="pane" id="vprasanja">
   <div class="rise">
-    <div class="eyebrow">Vprašanja</div>
-    <h1>Odgovorjeno, vse je upoštevano</h1>
-    <p class="lead">Tvoji odgovori z 2. 12. so označeni. Edina razlika od predlogov: tekst se vpisuje <span class="t">oboje, s stikalom</span> v nastavitvah. Če kaj spremeniš, klikni in mi pošlji znova.</p>
+    <div class="eyebrow">Odločitve</div>
+    <h1>Štiri odločitve o deljenju</h1>
+    <p class="lead">Najprej preberi zavihek <span class="t">Deljenje</span>. Potem klikni odgovor ali dopiši svojega, pritisni <b>Kopiraj odgovore</b> in jih prilepi v chat. Kjer ne odgovoriš, vzamem možnost z oznako <span class="t">predlog</span>.</p>
   </div>
   <div class="sec rise" id="qs" style="margin-top:34px"></div>
-  <div class="send"><span id="sendmsg">Odgovorjeno 0 od 6</span><button id="copy">Kopiraj odgovore</button></div>
+  <div class="send"><span id="sendmsg">Odgovorjeno 0 od 4</span><button id="copy">Kopiraj odgovore</button></div>
   <textarea id="out" readonly></textarea>
 </section>
 
@@ -465,36 +591,36 @@ run();
 
 /* ---------- plan ---------- */
 var PLAN=[
- {no:'FAZA 0',t:'Priprava',when:'končano 2. 12. ob 14:18',badge:'končano',s:[
-  ['Preberem kontekst iz starih klepetov','jaz','done'],
-  ['Načrt in ta predstavitev','jaz','done'],
-  ['Odgovoriš na 6 vprašanj','ti','done'],
+ {no:'FAZA 0',t:'Priprava',when:'končano 2. 12.',badge:'končano',s:[
+  ['Kontekst iz starih klepetov, načrt, vprašanja','jaz','done'],
   ['Soniox račun, kredit in API ključ','ti','done']]},
- {no:'FAZA 1',t:'Jedro aplikacije',when:'koda je napisana, preizkus pride s prvim buildom',badge:'napisano',s:[
-  ['Android projekt v mapi Foqs./diktat','jaz','wr'],
-  ['Mikrofon: odpre se ob pritisku, zapre takoj po koncu','jaz','wr'],
-  ['Povezava v živo na Soniox (slovenščina + angleščina)','jaz','wr'],
-  ['Vpis teksta pri kurzorju, kopija na odložišče','jaz','wr'],
-  ['Zaslon z nastavitvami: ključ, regija, stikala, testno polje','jaz','wr']]},
- {no:'FAZA 2',t:'Gradnja in namestitev',when:'danes, zdaj',cur:1,badge:'v teku',s:[
-  ['Zaseben GitHub repozitorij in prvi push','ti','doing'],
-  ['GitHub sam zgradi APK ob vsakem pushu','jaz','wr'],
-  ['APK preneseš na telefon in namestiš','ti'],
-  ['Dve dovoljenji in vpis ključa','ti'],
-  ['Prvi stavek v Sporočilih','sk']]},
- {no:'FAZA 3',t:'Sprožilec in občutek',when:'danes osnovno, jutri poliranje',badge:'čaka',s:[
-  ['Dvojni pritisk stranskega gumba','sk'],
-  ['Plavajoč mikrofon','jaz','wr'],
-  ['Kapsula z valovi glasu, vibracija, animacije (prva verzija)','jaz','wr']]},
+ {no:'FAZA 1',t:'Jedro aplikacije',when:'končano 3. 12., dela na tvojem telefonu',badge:'končano',s:[
+  ['Mikrofon, povezava na Soniox, vpis pri kurzorju','jaz','done'],
+  ['Zaslon z nastavitvami in testno polje','jaz','done']]},
+ {no:'FAZA 2',t:'Gradnja in namestitev',when:'končano 3. 12.',badge:'končano',s:[
+  ['GitHub repozitorij, samodejna gradnja APK','sk','done'],
+  ['Namestitev, dovoljenji, ključ, prvi stavek','ti','done'],
+  ['Repozitorij je javen, da posodobitve delajo brez prijave','ti','done']]},
+ {no:'FAZA 3',t:'Občutek in udobje',when:'napisano 3. 12., čaka tvoj preizkus',badge:'napisano',s:[
+  ['Mikrofon samo ob tipkovnici','jaz','wr'],
+  ['Gladek izpis besed v kapsuli','jaz','wr'],
+  ['Posodobitve iz aplikacije','jaz','wr'],
+  ['Zavihek Poraba','jaz','wr'],
+  ['Push 0.5 in preizkus na telefonu','ti','doing'],
+  ['Dvojni pritisk stranskega gumba v Sporočilih','ti']]},
  {no:'FAZA 4',t:'Test in popravki',when:'ta teden',badge:'čaka',s:[
   ['Test slovenščine: 5 tvojih tipičnih stavkov','ti'],
-  ['Sporočila, WhatsApp, Gmail, Slack, brskalnik','sk'],
-  ['Bluetooth slušalke, klic med snemanjem, brez interneta','sk'],
-  ['Popravki po testu','jaz']]},
- {no:'FAZA 5',t:'Prijatelji',when:'ko tebi dela vsaj en teden',later:1,badge:'kasneje',s:[
-  ['Prijava in začasni ključi prek tvojega Supabase','jaz'],
-  ['Poraba po uporabniku','jaz'],
-  ['Povabilo enemu ali dvema prijateljema','ti']]},
+  ['WhatsApp, Gmail, Slack, brskalnik','sk'],
+  ['Bluetooth slušalke, klic med snemanjem, brez interneta','sk']]},
+ {no:'FAZA 5',t:'Deljenje s prijatelji',when:'napisano 3. 12., čaka tvoje korake v zavihku Od tebe',cur:1,badge:'v teku',s:[
+  ['Odločitev: stopnji 1 in 2 skupaj','ti','done'],
+  ['Strežnik: tabeli in funkcija diktat v Supabase','jaz','done'],
+  ['Vodič v aplikaciji, prijavno okno, zavihek Zasebnost','jaz','wr'],
+  ['Prijava s foqs. računom, začasni ključi, poraba po osebi','jaz','wr'],
+  ['Stran za prenos in stran s porabo po osebi','jaz','wr'],
+  ['Soniox ključ v Supabase, push, preimenovanje, Pages','ti','doing'],
+  ['E-naslovi prijateljev','ti'],
+  ['Stopnja 3: Play Store, interni test','sk']]},
  {no:'FAZA 6',t:'Produkt',when:'odločitev po nekaj tednih uporabe',later:1,badge:'mogoče',s:[
   ['Ali imava kaj, česar Gboard, Dictate in Wispr nimajo','sk']]}
 ];
@@ -502,60 +628,54 @@ var WHO={ti:['TI','ti'],jaz:['JAZ','jaz'],sk:['SKUPAJ','sk']},tot=0,dn=0,wr=0;
 $('#phases').innerHTML=PLAN.map(function(p){
   return '<div class="ph'+(p.cur?' cur':'')+(p.later?' later':'')+'"><div class="hd"><span class="no">'+p.no+'</span><h3>'+p.t+'</h3><span class="badge">'+p.badge+'</span></div><p class="when">'+p.when+'</p><ol>'+
   p.s.map(function(s){tot++;if(s[2]==='done')dn++;if(s[2]==='wr')wr++;return '<li class="'+(s[2]||'')+'"><span class="ck"></span><span class="tx">'+s[0]+(s[2]==='wr'?' <em class="wrt">napisano</em>':'')+'</span><span class="who '+WHO[s[1]][1]+'">'+WHO[s[1]][0]+'</span></li>'}).join('')+'</ol></div>'}).join('');
-function fillBar(){var pc=Math.round(dn/tot*100);$('#bar').style.width=pc+'%';$('#pc').textContent=pc+' %';$('#pcount').textContent='Potrjeno '+dn+' od '+tot+' korakov, '+wr+' napisanih čaka na preizkus. Posodobljeno 2. 12. ob 14:40.'}
+function fillBar(){var pc=Math.round(dn/tot*100);$('#bar').style.width=pc+'%';$('#pc').textContent=pc+' %';$('#pcount').textContent='Potrjeno '+dn+' od '+tot+' korakov, '+wr+' napisanih čaka na preizkus. Posodobljeno 3. 12. ob 12:35.'}
 
 /* ---------- accordion ---------- */
 var NEED=[
- {t:'Soniox račun in API ključ',chip:'narejeno',min:'5 do 10 min',why:'Brez ključa aplikacija ne more prepisovati. API je ločen od naročnine na Soniox aplikacijo, naročnine ne rabiš.',steps:[
-  'Na Macu odpri <b>console.soniox.com</b> in se prijavi (najlažje z Google računom).',
-  'Levo klikni <span class="kbd">Billing</span> in naloži najmanjši znesek kredita. Če ti ob registraciji dajo brezplačen kredit, ta korak preskoči.',
-  'Pusti <b>privzeti projekt</b>. Ne ustvarjaj novega v drugi regiji, ker ključ potem dela samo v tisti regiji.',
-  'Klikni <span class="kbd">API keys</span> in nato <span class="kbd">Create API key</span>. Ime: <b>foqs-diktat-telefon</b>.',
-  'Klikni <span class="kbd">Copy</span>. Ključ se pokaže <b>samo enkrat</b>. Shrani ga v upravitelja gesel ali v Samsung Notes na telefonu.',
-  'V chat napiši samo: <b>"ključ imam"</b>. Ključa samega ne lepi.']},
- {t:'Zaseben GitHub repozitorij in push',chip:'zdaj',min:'5 min',why:'GitHub iz kode sam zgradi datoteko APK, ki jo namestiš na telefon. Android Studia ne rabiš.',steps:[
-  'Koda je že v mapi <b>Foqs./diktat</b> na Macu.',
-  'Odpri <b>GitHub Desktop</b>. Zgoraj: <span class="kbd">File</span> - <span class="kbd">Add Local Repository</span>.',
-  'Klikni <span class="kbd">Choose</span> in izberi mapo <b>Claude/Projects/Foqs./diktat</b>.',
-  'Pokaže se opozorilo, da to še ni repozitorij. Klikni modro povezavo <span class="kbd">create a repository</span> in nato <span class="kbd">Create Repository</span>.',
-  'Če levo pod <b>Changes</b> še vidiš seznam datotek: spodaj levo vpiši <b>prva verzija</b> in klikni <span class="kbd">Commit to main</span>.','Zgoraj klikni <span class="kbd">Publish repository</span>. Kljukica <b>Keep this code private</b> naj ostane vklopljena. Klikni <span class="kbd">Publish Repository</span>.',
-  'Na github.com odpri repozitorij <b>diktat</b> in zavihek <span class="kbd">Actions</span>. Vrstica <b>Build APK</b> se vrti rumeno 3 do 6 minut.','<b>Zelena kljukica:</b> napiši mi "zeleno". <b>Rdeč križec:</b> klikni nanj, klikni <span class="kbd">build</span> in mi pošlji posnetek rdečega dela.']},
- {t:'Namestitev APK na telefon',chip:'ko ti rečem',min:'3 min',why:'Aplikacija ni v Play Store, zato jo namestiš ročno iz datoteke.',steps:[
-  'Na telefonu odpri <b>github.com</b> v Chromu in se prijavi (enkrat).',
-  'Odpri repozitorij <b>diktat</b>. Na telefonu se pomakni navzdol do <span class="kbd">Releases</span> in tapni zadnji <b>Build</b>.','Pod <b>Assets</b> tapni <b>foqs-diktat.apk</b>. Če Releases ni: zavihek Actions - zadnja zelena vrstica - Artifacts (tam je ZIP z istim APK).',
-  'Odpri APK. Telefon vpraša, ali Chromu oziroma Mojim datotekam dovoliš nameščanje. Tapni <span class="kbd">Nastavitve</span> in vklopi <span class="kbd">Dovoli iz tega vira</span>.',
-  'Tapni <span class="kbd">Namesti</span>. Če se pojavi Play Protect, tapni <span class="kbd">Vseeno namesti</span>.']},
- {t:'Dve dovoljenji in vpis ključa',chip:'ko ti rečem',min:'5 min',why:'Mikrofon za snemanje in dostopnost za vpis teksta v druge aplikacije. Tretjega dovoljenja (prikaz nad aplikacijami) ne rabiš, kapsulo pokaže dostopnost.',steps:[
-  'Tapni ikono <b>foqs. diktat</b>. Odpre se zaslon z nastavitvami, točka 1 ima obe dovoljenji.',
-  'Tapni vrstico <b>Mikrofon</b> in izberi <span class="kbd">Med uporabo aplikacije</span>. Dovoli tudi obvestila.',
-    'Tapni vrstico <b>Vpis v druge aplikacije</b>. Odpre se Dostopnost: Nameščene aplikacije - foqs. diktat - vklopi.',
-  'Če je stikalo za dostopnost <b>sivo</b>: Nastavitve - Aplikacije - foqs. diktat - tri pikice zgoraj desno - <span class="kbd">Dovoli omejene nastavitve</span>. Potem ponovi prejšnji korak. Android to zahteva pri aplikacijah izven Play Store.',
-  'Pri točki 2 prilepi Soniox ključ in tapni <span class="kbd">Shrani ključ</span>. Regija ostane ZDA.','Pri točki 4 tapni v polje, tapni <span class="kbd">Začni diktirati</span>, povej stavek in tapni <span class="kbd">Ustavi in vpiši</span>.']},
- {t:'Stranski gumb in 5 testnih stavkov',chip:'ko ti rečem',min:'5 min',why:'Dvojni pritisk je tvoj sprožilec. Stavki pokažejo, kako dobro Soniox razume tvojo slovenščino, kar je glavno vprašanje celega projekta.',steps:[
-  'Nastavitve - <span class="kbd">Napredne funkcije</span> - <span class="kbd">Stranski gumb</span> - <span class="kbd">Dvojni pritisk</span> - <span class="kbd">Odpri aplikacijo</span> - izberi <b>foqs. diktat</b>.',
-  'Odpri Sporočila, tapni v polje za tekst in 2x pritisni stranski gumb.',
-  'Povej 5 stavkov, kot jih res pišeš. Primer: "ROAS je bil ta mesec 4,2, pošlji mi report za KAI."',
-  'Za vsak stavek mi povej, <b>koliko besed si moral popraviti</b>. Najlažje s posnetkom zaslona.']}
+ {t:'Soniox ključ v Supabase',chip:'zdaj',min:'2 min',why:'Strežnik s tem ključem izdaja začasne ključe prijavljenim. Ključ vidiš in vpišeš samo ti.',steps:[
+  'V brskalniku ob chatu odpri zavihek <b>Supabase</b> (Edge Functions - Secrets). Če zahteva prijavo, se prijavi.',
+  'Klikni <span class="kbd">Add new secret</span> oziroma izpolni prazno vrstico.',
+  'V polje <b>Name</b> (ali Key) vpiši točno: <b>SONIOX_API_KEY</b>',
+  'V polje <b>Value</b> prilepi svoj Soniox ključ (tisti, ki ga imaš shranjenega na telefonu ali v upravitelju gesel).',
+  'Klikni <span class="kbd">Save</span>. V chat napiši samo "ključ je v Supabase".']},
+ {t:'Push verzije 0.6',chip:'zdaj',min:'5 min',why:'V tem pushu so prijava, vodič, poraba, zasebnost, posodobitve in obe spletni strani.',steps:[
+  'Odpri <b>GitHub Desktop</b>. V <b>Summary</b> vpiši <b>v0.6 prijava in vodič</b>.',
+  'Klikni <span class="kbd">Commit to main</span>, nato <span class="kbd">Push origin</span>.',
+  'Na GitHubu v zavihku <span class="kbd">Actions</span> počakaj na zeleno kljukico (3 do 6 min). Če je rdeča, mi pošlji posnetek.']},
+ {t:'Preimenuj repozitorij in vklopi spletno stran',chip:'zdaj',min:'3 min',why:'Tako bo stran za prenos na foqs.si/diktat, stran s porabo po osebi pa na foqs.si/diktat/admin.html.',steps:[
+  'V brskalniku odpri zavihek <b>General</b> (GitHub nastavitve repozitorija).',
+  'V polju <b>Repository name</b> zamenjaj ime z <b>diktat</b> in klikni <span class="kbd">Rename</span>.',
+  'Levo klikni <span class="kbd">Pages</span>. Pri <b>Branch</b> klikni <span class="kbd">None</span> in izberi <b>main</b>.',
+  'Zraven se pokaže izbira mape: zamenjaj <b>/ (root)</b> z <b>/docs</b> in klikni <span class="kbd">Save</span>.',
+  'Počakaj 1 do 2 minuti in odpri <b>foqs.si/diktat</b>. Videti moraš stran z gumbom Prenesi aplikacijo.']},
+ {t:'Namesti 0.6 in se prijavi',chip:'zdaj',min:'5 min',why:'Ta verzija ima prvič gumb za posodobitve, zato jo še zadnjič namestiš ročno.',steps:[
+  'Na telefonu odpri <b>foqs.si/diktat</b> in tapni <span class="kbd">Prenesi aplikacijo</span>. Namesti čez staro.',
+  'Odpri aplikacijo, <b>Nastavitve</b> - <b>2 · Račun</b> - <span class="kbd">Prijava</span>. Pokaže se novo prijavno okno.',
+  'Prijavi se s svojim foqs. računom (gasper.mcc@gmail.com).',
+  'Nazaj v Nastavitvah tapni <span class="kbd">Odstrani lasten ključ</span>. Od zdaj ključ pride s strežnika in poraba se šteje pri računu.',
+  'Diktiraj en stavek. Potem odpri zavihek <b>Poraba</b> in poglej "Na foqs. računu ta mesec".']},
+ {t:'Dodaj prijatelja',chip:'ko ti dela',min:'2 min',why:'Dostop ima samo, kdor je na tvojem seznamu.',steps:[
+  'Odpri <b>foqs.si/diktat/admin.html</b> in se prijavi s svojim foqs. računom.',
+  'Spodaj vpiši prijateljev e-naslov, izberi mesečno mejo in klikni <span class="kbd">Dodaj</span>.',
+  'Pošlji mu povezavo <b>foqs.si/diktat</b>. Račun naj ustvari z istim e-naslovom.']}
 ];
-var fin=store('fd-need')||{};
+var fin=store('fd-need3')||{};
 $('#acc').innerHTML=NEED.map(function(n,i){
-  return '<div class="it'+(i===1?' open':'')+((fin[i]||n.chip==='narejeno')?' fin':'')+'" data-i="'+i+'"><button><span class="ix">0'+(i+1)+'</span><span class="tt">'+n.t+'</span><span class="meta"><span class="chip t2">'+n.min+'</span><span class="chip'+(n.chip==='zdaj'?' zdaj':'')+(n.chip==='narejeno'?' ok':'')+'">'+n.chip+'</span><i class="chev"></i></span></button><div class="body"><div><div class="pad"><p class="why">'+n.why+'</p><ol>'+n.steps.map(function(s){return '<li>'+s+'</li>'}).join('')+'</ol><label class="donebox"><input type="checkbox"'+(fin[i]?' checked':'')+'>To sem naredil</label></div></div></div></div>'}).join('');
+  return '<div class="it'+(i===0?' open':'')+((fin[i]||n.chip==='narejeno')?' fin':'')+'" data-i="'+i+'"><button><span class="ix">0'+(i+1)+'</span><span class="tt">'+n.t+'</span><span class="meta"><span class="chip t2">'+n.min+'</span><span class="chip'+(n.chip==='zdaj'?' zdaj':'')+(n.chip==='narejeno'?' ok':'')+'">'+n.chip+'</span><i class="chev"></i></span></button><div class="body"><div><div class="pad"><p class="why">'+n.why+'</p><ol>'+n.steps.map(function(s){return '<li>'+s+'</li>'}).join('')+'</ol><label class="donebox"><input type="checkbox"'+(fin[i]?' checked':'')+'>To sem naredil</label></div></div></div></div>'}).join('');
 $('#acc').addEventListener('click',function(e){
   var cb=e.target.closest('input');
-  if(cb){var it=cb.closest('.it');it.classList.toggle('fin',cb.checked);fin[it.dataset.i]=cb.checked;store('fd-need',fin);return}
+  if(cb){var it=cb.closest('.it');it.classList.toggle('fin',cb.checked);fin[it.dataset.i]=cb.checked;store('fd-need3',fin);return}
   var b=e.target.closest('.it>button');if(b)b.parentNode.classList.toggle('open');
 });
 
 /* ---------- questions ---------- */
 var QS=[
- {q:'Ali že imaš Soniox račun, kredit in API ključ?',h:'V starem klepetu si dobil navodila, potrditve ni bilo.',o:[['Imam vse, ključ je shranjen'],['Imam račun, ključa ali kredita še ne'],['Nimam še nič']]},
- {q:'Kako zgradiva APK?',h:'Od tega je odvisno, kaj namestiš na Mac.',o:[['GitHub zgradi sam','nič ne nameščaš, ti samo pushneš',1],['Android Studio na Macu','okoli 30 min namestitve, hitrejši popravki prek kabla']]},
- {q:'S čim sprožiš snemanje?',h:'',o:[['Stranski gumb in plavajoč mikrofon','gumb je glavni, mikrofon rezerva',1],['Samo 2x stranski gumb'],['Samo plavajoč mikrofon']]},
- {q:'Kdaj naj se tekst vpiše?',h:'Sproti je bolj "wow", na koncu je bolj zanesljivo v vseh aplikacijah.',o:[['Na koncu, ko ustavim','med govorom ga vidim v kapsuli',1],['Sproti, besedo za besedo'],['Oboje, s stikalom v nastavitvah']]},
- {q:'Kako naj se aplikacija imenuje?',h:'Ime se vidi pod ikono in v nastavitvah.',o:[['foqs. diktat',null,1],['foqs. glas'],['foqs. voice']]},
- {q:'Kakšen telefon imata prijatelja, ki bi testirala?',h:'Na iPhonu ta način ne gre, tam bi bila potrebna ločena aplikacija.',o:[['Android',null,1],['iPhone'],['Mešano ali še ne vem']]}
+ {q:'Katero stopnjo delava naslednjo?',h:'Stopnja 1 je vodič in stran za prenos, stopnja 2 je prijava s foqs. računom.',o:[['Stopnji 1 in 2 skupaj','prijatelj dobi povezavo, se prijavi in dela',1],['Samo stopnja 2, prijava'],['Samo stopnja 1, vodič'],['Za zdaj nič, delim ključ']]},
+ {q:'Play Store, interni test?',h:'25 $ enkrat, preverjanje identitete in Googlova odobritev dostopnosti.',o:[['Kasneje, ko dela pri prijateljih',null,1],['Da, začniva takoj'],['Ne, ostaneva pri APK']]},
+ {q:'Kako se prijatelj prijavi?',h:'Uporabil bi isti Supabase projekt kot foqs.si.',o:[['Enako kot pri Ura+ in Romi',null,1],['E-pošta in enkratna koda'],['Prijava z Google računom']]},
+ {q:'Mesečna meja govora na prijatelja?',h:'5 ur stane okoli 0,60 $, 20 ur okoli 2,40 $.',o:[['5 ur na mesec',null,1],['20 ur na mesec'],['Brez meje']]}
 ];
-var ans=store('fd-ans')||{0:{j:'0'},1:{j:'0'},2:{j:'0'},3:{j:'2'},4:{j:'0'},5:{j:'0'}};
+var ans=store('fd-ans2')||{};
 $('#qs').innerHTML=QS.map(function(q,i){
   return '<div class="q" data-i="'+i+'"><span class="qn">VPRAŠANJE '+(i+1)+'</span><h3>'+q.q+'</h3>'+(q.h?'<p class="hint">'+q.h+'</p>':'<p class="hint"></p>')+'<div class="opts">'+
   q.o.map(function(o,j){return '<button class="opt" data-j="'+j+'">'+o[0]+(o[2]?'<span class="rec">predlog</span>':'')+(o[1]?'<small>'+o[1]+'</small>':'')+'</button>'}).join('')+
@@ -568,10 +688,10 @@ function paint(){
     if(a.j!==undefined&&a.j!==null||a.t)n++;});
   $('#sendmsg').textContent='Odgovorjeno '+n+' od '+QS.length;
 }
-$('#qs').addEventListener('click',function(e){var b=e.target.closest('.opt');if(!b)return;var i=b.closest('.q').dataset.i;ans[i]=ans[i]||{};ans[i].j=String(ans[i].j)===b.dataset.j?null:b.dataset.j;store('fd-ans',ans);paint()});
-$('#qs').addEventListener('input',function(e){var i=e.target.closest('.q').dataset.i;ans[i]=ans[i]||{};ans[i].t=e.target.value;store('fd-ans',ans);paint()});
+$('#qs').addEventListener('click',function(e){var b=e.target.closest('.opt');if(!b)return;var i=b.closest('.q').dataset.i;ans[i]=ans[i]||{};ans[i].j=String(ans[i].j)===b.dataset.j?null:b.dataset.j;store('fd-ans2',ans);paint()});
+$('#qs').addEventListener('input',function(e){var i=e.target.closest('.q').dataset.i;ans[i]=ans[i]||{};ans[i].t=e.target.value;store('fd-ans2',ans);paint()});
 $('#copy').addEventListener('click',function(){
-  var txt='Odgovori za foqs. diktat:\n'+QS.map(function(q,i){var a=ans[i]||{},p=[];
+  var txt='Odločitve za foqs. diktat:\n'+QS.map(function(q,i){var a=ans[i]||{},p=[];
     if(a.j!==undefined&&a.j!==null)p.push(q.o[a.j][0]);if(a.t)p.push(a.t);
     return (i+1)+'. '+q.q+'\n   '+(p.length?p.join(' | '):'(brez odgovora, vzemi predlog)')}).join('\n');
   var out=$('#out'),btn=this;

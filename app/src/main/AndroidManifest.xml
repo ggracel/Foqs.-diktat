@@ -45,6 +45,16 @@
             android:label="@string/settings"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".LoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".GuideActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />

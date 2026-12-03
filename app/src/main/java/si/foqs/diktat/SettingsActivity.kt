@@ -27,6 +27,11 @@ import android.widget.Toast
 /** Edini pravi zaslon aplikacije: dovoljenja, kljuc, stikala in testno polje. */
 class SettingsActivity : Activity() {
 
+    companion object {
+        /** Odpri nastavitve tudi brez prijave (za vpis lastnega Soniox kljuca). */
+        const val EXTRA_NO_LOGIN = "noLogin"
+    }
+
     private val bg = 0xFF0F0D0E.toInt()
     private val panel = 0xFF1A1718.toInt()
     private val line = 0xFF2D2829.toInt()
@@ -39,6 +44,10 @@ class SettingsActivity : Activity() {
     private lateinit var micRow: TextView
     private lateinit var a11yRow: TextView
     private lateinit var keyRow: TextView
+    private lateinit var accRow: TextView
+    private lateinit var accBtn: Button
+    private lateinit var uServer: TextView
+    private lateinit var uAdminBtn: Button
     private lateinit var keyField: EditText
     private lateinit var regionBtn: Button
     private lateinit var testBtn: Button
@@ -48,6 +57,24 @@ class SettingsActivity : Activity() {
 
     private val onUpdate: () -> Unit = { renderUpdate() }
 
+    private lateinit var tabSettings: TextView
+    private lateinit var tabUsage: TextView
+    private lateinit var tabPrivacy: TextView
+    private lateinit var pageSettings: View
+    private lateinit var pageUsage: View
+    private lateinit var pagePrivacy: View
+    private var currentTab = 0
+
+    private lateinit var uMonthTime: TextView
+    private lateinit var uMonthCost: TextView
+    private lateinit var uToday: TextView
+    private lateinit var uWeek: TextView
+    private lateinit var uTotal: TextView
+    private lateinit var uChart: DaysChart
+    private lateinit var uBalance: TextView
+    private lateinit var uBalanceNote: TextView
+    private lateinit var uBalanceField: EditText
+
     private val onChange: () -> Unit = { renderState() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,19 +82,48 @@ class SettingsActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
 
-        val col = LinearLayout(this).apply {
+        // Brez prijave in brez lastnega kljuca: najprej prijavno okno.
+        if (!Prefs.hasKeySource(this) && !intent.getBooleanExtra(EXTRA_NO_LOGIN, false)) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22f), dp(28f), dp(22f), dp(40f))
         }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
             isFillViewport = true
-            addView(col)
+            addView(root)
         }
         setContentView(scroll)
 
-        col.addView(txt("foqs. diktat", 24f, Color.WHITE, true))
-        col.addView(txt("Pritisneš gumb, poveš, tekst je v sporočilu.", 14.5f, mut, false), gap(4f))
+        root.addView(txt("foqs. diktat", 24f, Color.WHITE, true))
+        root.addView(txt("Pritisneš gumb, poveš, tekst je v sporočilu.", 14.5f, mut, false), gap(4f))
+
+        // --- zavihka
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = box(panel, line)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        tabSettings = tabButton("Nastavitve") { showTab(0) }
+        tabUsage = tabButton("Poraba") { showTab(1) }
+        tabPrivacy = tabButton("Zasebnost") { showTab(2) }
+        tabs.addView(tabSettings, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        tabs.addView(tabUsage, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        tabs.addView(tabPrivacy, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        root.addView(tabs, gap(22f))
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageSettings = col
+        root.addView(col)
+        pageUsage = buildUsage()
+        root.addView(pageUsage)
+        pagePrivacy = buildPrivacy()
+        root.addView(pagePrivacy)
 
         // --- 1. dovoljenja
         col.addView(section("1 · Dovoljenja"), gap(28f))
@@ -87,8 +143,32 @@ class SettingsActivity : Activity() {
             ), gap(8f)
         )
 
-        // --- 2. kljuc
-        col.addView(section("2 · Soniox ključ"), gap(28f))
+        // --- 2. racun
+        col.addView(section("2 · Račun"), gap(28f))
+        accRow = txt("", 15f, Color.WHITE, false).apply {
+            background = box(panel, line)
+            setPadding(dp(16f), dp(15f), dp(16f), dp(15f))
+        }
+        col.addView(accRow, gap(8f))
+        accBtn = button("", false) {
+            if (Account.loggedIn(this)) {
+                Account.signOut(this)
+                refresh()
+            } else {
+                startActivity(Intent(this, LoginActivity::class.java))
+            }
+        }
+        col.addView(accBtn, gap(8f))
+        col.addView(
+            txt("S foqs. računom ključa ni treba vpisovati. Aplikacija ga dobi sama in velja največ eno uro.", 12.5f, mut, false),
+            gap(8f)
+        )
+
+        col.addView(section("Lasten Soniox ključ · neobvezno"), gap(28f))
+        col.addView(
+            txt("Če je tu shranjen ključ, ga aplikacija uporabi namesto računa. Poraba gre potem na tvoj Soniox račun in se pri foqs. računu ne šteje.", 12.5f, mut, false),
+            gap(6f)
+        )
         keyField = EditText(this).apply {
             hint = "Prilepi ključ"
             setHintTextColor(0xFF6F6869.toInt())
@@ -113,6 +193,11 @@ class SettingsActivity : Activity() {
         }, gap(8f))
         keyRow = txt("", 13f, mut, false)
         col.addView(keyRow, gap(8f))
+        col.addView(button("Odstrani lasten ključ", false) {
+            Prefs.setKey(this, "")
+            Toast.makeText(this, "Ključ odstranjen", Toast.LENGTH_SHORT).show()
+            refresh()
+        }, gap(8f))
         regionBtn = button("", false) {
             Prefs.setRegion(this, if (Prefs.region(this) == "us") "eu" else "us")
             refresh()
@@ -136,6 +221,9 @@ class SettingsActivity : Activity() {
         col.addView(toggle("Vpisuj sproti", "Besede se vpisujejo med govorom. Izklopljeno: vse naenkrat na koncu.", Prefs.live(this)) {
             Prefs.setLive(this, it)
         }, gap(8f))
+        col.addView(toggle("Po vpisu počisti odložišče", "Tekst po vpisu ne ostane v odložišču. Če vpis ne uspe, ostane, da ga prilepiš sam.", Prefs.clearClip(this)) {
+            Prefs.setClearClip(this, it)
+        }, gap(8f))
         col.addView(toggle("Vibracija", "Enkrat na začetku, dvakrat na koncu.", Prefs.haptics(this)) {
             Prefs.setHaptics(this, it)
         }, gap(8f))
@@ -157,7 +245,7 @@ class SettingsActivity : Activity() {
         col.addView(testField, gap(8f))
         testBtn = button("Začni diktirati", true) {
             if (!ready()) {
-                Toast.makeText(this, "Najprej uredi točki 1 in 2", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Najprej uredi dovoljenji in prijavo", Toast.LENGTH_SHORT).show()
             } else {
                 testField.requestFocus()
                 Dictation.toggle(this)
@@ -191,6 +279,10 @@ class SettingsActivity : Activity() {
         updLine = txt("", 13f, mut, false)
         col.addView(updLine, gap(8f))
 
+        col.addView(button("Odpri vodič za nastavitev", false) {
+            startActivity(Intent(this, GuideActivity::class.java))
+        }, gap(28f))
+
         col.addView(section("Stranski gumb"), gap(28f))
         col.addView(
             txt(
@@ -207,6 +299,7 @@ class SettingsActivity : Activity() {
         super.onResume()
         Dictation.addListener(onChange)
         Updater.addListener(onUpdate)
+        showTab(currentTab)
         refresh()
         renderUpdate()
         // Tiho pogleda, ali je kaj novega, najvec enkrat na 10 minut.
@@ -233,7 +326,7 @@ class SettingsActivity : Activity() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun ready() =
-        micOk() && DiktatA11yService.instance != null && Prefs.key(this).isNotEmpty()
+        micOk() && DiktatA11yService.instance != null && Prefs.hasKeySource(this)
 
     private fun askMic() {
         val list = ArrayList<String>()
@@ -246,15 +339,29 @@ class SettingsActivity : Activity() {
     private fun refresh() {
         mark(micRow, "Mikrofon", micOk())
         mark(a11yRow, "Vpis v druge aplikacije", DiktatA11yService.instance != null)
+        if (Account.loggedIn(this)) {
+            accRow.text = "\u2713  Prijavljen: " + Account.email(this)
+            accRow.setTextColor(teal)
+            accBtn.text = "Odjava"
+        } else {
+            accRow.text = "\u25CB  Nisi prijavljen"
+            accRow.setTextColor(Color.WHITE)
+            accBtn.text = "Prijava"
+        }
         val k = Prefs.key(this)
-        keyRow.text = if (k.isEmpty()) "Ključ še ni shranjen."
+        keyRow.text = if (k.isEmpty()) "Lasten ključ ni shranjen."
         else "Shranjen ključ: ••••" + k.takeLast(4) + " (ostane samo na tem telefonu)"
-        keyRow.setTextColor(if (k.isEmpty()) 0xFFF0B45A.toInt() else mut)
+        keyRow.setTextColor(mut)
         regionBtn.text = if (Prefs.region(this) == "eu") "Regija: EU (tapni za ZDA)" else "Regija: ZDA (tapni za EU)"
         renderState()
     }
 
     private fun renderState() {
+        if (Dictation.state == Dictation.State.IDLE || Dictation.state == Dictation.State.DONE ||
+            Dictation.state == Dictation.State.COPIED
+        ) {
+            refreshUsage()
+        }
         when (Dictation.state) {
             Dictation.State.LISTENING -> {
                 testBtn.text = "Ustavi in vpiši"
@@ -276,6 +383,236 @@ class SettingsActivity : Activity() {
                 testBtn.text = "Začni diktirati"
             }
         }
+    }
+
+    // ---------------------------------------------------------------- poraba
+
+    private fun showTab(i: Int) {
+        currentTab = i
+        pageSettings.visibility = if (i == 0) View.VISIBLE else View.GONE
+        pageUsage.visibility = if (i == 1) View.VISIBLE else View.GONE
+        pagePrivacy.visibility = if (i == 2) View.VISIBLE else View.GONE
+        styleTab(tabSettings, i == 0)
+        styleTab(tabUsage, i == 1)
+        styleTab(tabPrivacy, i == 2)
+        if (i == 1) {
+            refreshUsage()
+            loadServer()
+        }
+    }
+
+    private fun styleTab(t: TextView, on: Boolean) {
+        t.background = if (on) box(teal, teal) else null
+        t.setTextColor(if (on) 0xFF0B2B2D.toInt() else mut)
+    }
+
+    private fun tabButton(label: String, onTap: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 14.5f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setOnClickListener { onTap() }
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = box(panel, line)
+        setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+    }
+
+    private fun kv(label: String): Pair<View, TextView> {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(9f), 0, dp(9f))
+        }
+        row.addView(txt(label, 14.5f, 0xFFCFC9CA.toInt(), false),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val v = txt("", 14.5f, Color.WHITE, true)
+        row.addView(v)
+        return Pair(row, v)
+    }
+
+    private fun buildUsage(): View {
+        val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        p.addView(section("Ta mesec"), gap(28f))
+        val big = card()
+        uMonthTime = txt("0 s", 30f, Color.WHITE, true)
+        big.addView(uMonthTime)
+        uMonthCost = txt("", 15f, teal, true)
+        big.addView(uMonthCost, gap(2f))
+        uChart = DaysChart(this)
+        big.addView(uChart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f)).apply {
+            topMargin = dp(18f)
+        })
+        p.addView(big, gap(8f))
+
+        val rows = card()
+        val a = kv("Danes"); uToday = a.second; rows.addView(a.first)
+        val b = kv("Zadnjih 7 dni"); uWeek = b.second; rows.addView(b.first)
+        val t = kv("Skupaj"); uTotal = t.second; rows.addView(t.first)
+        p.addView(rows, gap(8f))
+
+        p.addView(section("Na foqs. računu ta mesec"), gap(28f))
+        val srv = card()
+        uServer = txt("", 15f, Color.WHITE, false)
+        srv.addView(uServer)
+        uAdminBtn = button("Poraba po osebi", false) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Account.ADMIN_URL)))
+            } catch (_: Exception) {
+            }
+        }
+        uAdminBtn.visibility = View.GONE
+        srv.addView(uAdminBtn, gap(12f))
+        p.addView(srv, gap(8f))
+
+        p.addView(section("Stanje na Soniox računu"), gap(28f))
+        val bal = card()
+        uBalance = txt("", 22f, Color.WHITE, true)
+        bal.addView(uBalance)
+        uBalanceNote = txt("", 12.5f, mut, false)
+        bal.addView(uBalanceNote, gap(4f))
+        uBalanceField = EditText(this).apply {
+            hint = "Stanje iz konzole v $, npr. 10,00"
+            setHintTextColor(0xFF6F6869.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            background = box(0xFF141112.toInt(), line)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            isSingleLine = true
+        }
+        bal.addView(uBalanceField, gap(14f))
+        bal.addView(button("Shrani stanje", true) {
+            val v = uBalanceField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+            if (v == null || v < 0) {
+                Toast.makeText(this, "Vpiši znesek, npr. 10,00", Toast.LENGTH_SHORT).show()
+            } else {
+                Usage.setBalance(this, v)
+                uBalanceField.setText("")
+                refreshUsage()
+            }
+        }, gap(8f))
+        bal.addView(button("Odpri Soniox konzolo", false) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.soniox.com")))
+            } catch (_: Exception) {
+            }
+        }, gap(8f))
+        p.addView(bal, gap(8f))
+
+        p.addView(section("Kako to računam"), gap(28f))
+        p.addView(
+            txt(
+                "Soniox za prepis v živo računa 0,12 $ na uro govora. Aplikacija šteje sekunde, ko je mikrofon odprt, in jih pomnoži s to ceno. To je ocena: pravi znesek je v Soniox konzoli pod Usage. Šteje samo diktiranje na tem telefonu. Če isti ključ uporablja še kdo, se njegova poraba tu ne vidi, na računu pa se pozna.",
+                13f, mut, false
+            ), gap(8f)
+        )
+        return p
+    }
+
+    /** Zasebnost v alinejah, da jo kdo preleti v desetih sekundah. */
+    private fun buildPrivacy(): View {
+        val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p.addView(section("Na kratko"), gap(28f))
+        p.addView(txt("Kar poveš, ostane tvoje.", 21f, Color.WHITE, true), gap(8f))
+
+        val points = arrayOf(
+            arrayOf("Nič se ne shranjuje", "Aplikacija ne hrani ne zvoka ne besedila. Zgodovine diktiranja ni."),
+            arrayOf("Nič se ne uporablja za učenje", "Tvoj govor in besedilo se ne uporabljata za učenje nobenega modela."),
+            arrayOf("Nihče ne vidi, kaj si povedal", "Ne avtor aplikacije ne kdorkoli drug. Besedilo gre samo v polje, kamor diktiraš."),
+            arrayOf("Zapiše se samo čas", "Strežnik ve le, koliko sekund si govoril ta mesec. Nikoli, kaj."),
+            arrayOf("Mikrofon je odprt samo med diktiranjem", "Vklopi se ob pritisku in ugasne takoj, ko končaš."),
+            arrayOf("Zaslona ne beremo", "Dovoljenje za dostopnost se uporabi samo za vpis besedila in prikaz kapsule.")
+        )
+        for (pt in points) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = box(panel, line)
+                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            }
+            val dot = txt("\u2713", 13f, 0xFF0B2B2D.toInt(), true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(teal)
+                }
+            }
+            row.addView(dot, LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { topMargin = dp(1f) })
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(txt(pt[0], 15.5f, Color.WHITE, true))
+            texts.addView(txt(pt[1], 13.5f, mut, false), gap(2f))
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(14f)
+            })
+            p.addView(row, gap(8f))
+        }
+
+        p.addView(section("Podrobneje"), gap(28f))
+        p.addView(
+            txt(
+                "Zvok med diktiranjem obdela Soniox. Po njihovi politiki zvoka in prepisa pri tem načinu ne hranijo in ju ne uporabljajo za učenje. Besedilo po vpisu ostane v aplikaciji, kamor si ga vpisal, in v odložišču telefona. Če nočeš, da ostane v odložišču, v Nastavitvah vklopi Po vpisu počisti odložišče.",
+                13.5f, mut, false
+            ), gap(8f)
+        )
+        return p
+    }
+
+    private fun refreshUsage() {
+        val month = Usage.month(this)
+        uMonthTime.text = Usage.fmtTime(month)
+        uMonthCost.text = "približno " + Usage.fmtMoney(Usage.cost(this, month))
+        val days = Usage.lastDays(this, 14)
+        uChart.set(days)
+        var week = 0.0
+        for (i in 7 until 14) week += days[i]
+        val today = days[13]
+        uToday.text = Usage.fmtTime(today) + "  ·  " + Usage.fmtMoney(Usage.cost(this, today))
+        uWeek.text = Usage.fmtTime(week) + "  ·  " + Usage.fmtMoney(Usage.cost(this, week))
+        val total = Usage.total(this)
+        uTotal.text = Usage.fmtTime(total) + "  ·  " + Usage.fmtMoney(Usage.cost(this, total)) +
+            "  ·  " + Usage.count(this) + "x"
+        renderServer()
+        val left = Usage.balanceLeft(this)
+        if (left < 0) {
+            uBalance.text = "Ni vpisano"
+            uBalanceNote.text = "Odpri Soniox konzolo, poglej Balance in ga vpiši spodaj. Od takrat naprej odštevam porabo."
+        } else {
+            uBalance.text = "približno " + Usage.fmtMoney(left)
+            val hours = if (Usage.price(this) > 0) left / Usage.price(this) else 0.0
+            uBalanceNote.text = "Zadošča še za okoli " + hours.toInt() + " ur govora. Vpisano stanje: " +
+                Usage.fmtMoney(Usage.balanceStart(this)) + "."
+        }
+    }
+
+    private fun renderServer() {
+        if (!Account.loggedIn(this)) {
+            uServer.text = "Nisi prijavljen. Poraba se šteje samo na tem telefonu."
+            uAdminBtn.visibility = View.GONE
+            return
+        }
+        if (Prefs.key(this).isNotEmpty()) {
+            uServer.text = "Uporabljaš lasten Soniox ključ, zato se poraba pri foqs. računu ne šteje."
+        } else if (Account.usedSeconds < 0) {
+            uServer.text = "Nalagam ..."
+        } else if (!Account.member) {
+            uServer.text = "Tvoj račun še nima dostopa do diktata."
+        } else {
+            uServer.text = Usage.fmtTime(Account.usedSeconds) + " od " + Usage.fmtTime(Account.limitSeconds) +
+                " na mesec"
+        }
+        uAdminBtn.visibility = if (Account.isAdmin) View.VISIBLE else View.GONE
+    }
+
+    private fun loadServer() {
+        if (!Account.loggedIn(this)) return
+        val app = applicationContext
+        Thread({
+            Account.refresh(app)
+            runOnUiThread { if (!isFinishing && !isDestroyed) renderServer() }
+        }, "diktat-me").start()
     }
 
     private fun renderUpdate() {

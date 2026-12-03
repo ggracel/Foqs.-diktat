@@ -72,6 +72,12 @@ class RecordService : Service() {
     private var session = 0
     @Volatile private var audioBytes = 0L
     @Volatile private var everOpen = false
+
+    // Samodejni konec: kdaj se je prepis nazadnje spremenil in kdaj je bil mikrofon nazadnje glasen.
+    @Volatile private var lastTextAt = 0L
+    @Volatile private var lastLoudAt = 0L
+    @Volatile private var heardText = false
+    private var autoTick: Runnable? = null
     private var accountMode = false
 
     // Ponovna povezava sredi diktiranja: zvok, ki ga streznik se ni dokoncno prepisal, hranimo in posljemo znova.
@@ -198,6 +204,7 @@ class RecordService : Service() {
             }
         }, "diktat-key").start()
         main.postDelayed({ if (session == mySession) stopDictation() }, MAX_MS)
+        startAutoStop(mySession)
     }
 
     private fun connect(mySession: Int, key: String, host: String) {
@@ -277,6 +284,7 @@ class RecordService : Service() {
                     if (n > 0) {
                         audioBytes += n
                         Dictation.level = rms(buf, n)
+                        if (Dictation.level > 0.08f) lastLoudAt = SystemClock.elapsedRealtime()
                         sendAudio(buf.copyOf(n))
                     } else if (n < 0) {
                         error = "Mikrofon se je prekinil"
@@ -423,7 +431,12 @@ class RecordService : Service() {
                     partial = np.toString()
                     val ft = finalText.toString()
                     Dictation.liveFinal = ft.length
-                    Dictation.liveText = ft + partial
+                    val combined = ft + partial
+                    if (combined != Dictation.liveText) {
+                        lastTextAt = SystemClock.elapsedRealtime()
+                        if (combined.isNotBlank()) heardText = true
+                    }
+                    Dictation.liveText = combined
                     Dictation.preview = (ft + partial).trim().takeLast(110)
                 }
                 Dictation.notifyUi()
@@ -546,6 +559,46 @@ class RecordService : Service() {
         }
         audioBytes = 0L
         everOpen = false
+    }
+
+    /**
+     * Samodejni konec (stikalo v nastavitvah): ko uporabnik utihne, se diktiranje zakljuci samo.
+     * Tisina pomeni: prepis se ze nekaj casa ne spreminja IN mikrofon je tiho. Oboje skupaj zato,
+     * da pocasna povezava (besede zamujajo, ti pa se govoris) diktiranja ne prekine sredi stavka.
+     */
+    private fun startAutoStop(mySession: Int) {
+        if (!Prefs.autoStop(this)) return
+        val pauseMs = (Prefs.autoPause(this) * 1000f).toLong()
+        val now = SystemClock.elapsedRealtime()
+        lastTextAt = now
+        lastLoudAt = now
+        heardText = false
+        val started = now
+        val tick = object : Runnable {
+            override fun run() {
+                if (session != mySession || !recording) return
+                val t = SystemClock.elapsedRealtime()
+                val open = synchronized(lock) { wsOpen }
+                if (!open) {
+                    // med vzpostavljanjem ali ponovno povezavo ne sodimo o tisini
+                    lastTextAt = t
+                } else if (heardText) {
+                    val noText = t - lastTextAt
+                    val quiet = t - lastLoudAt
+                    if (noText >= pauseMs && (quiet >= pauseMs * 6 / 10 || noText >= pauseMs + 4000L)) {
+                        stopDictation()
+                        return
+                    }
+                } else if (t - started >= 12_000L && t - lastLoudAt >= 6_000L) {
+                    // 12 sekund brez ene same besede: mikrofon ne ostane odprt v prazno
+                    stopDictation()
+                    return
+                }
+                main.postDelayed(this, 200)
+            }
+        }
+        autoTick = tick
+        main.postDelayed(tick, 200)
     }
 
     private fun finishService() {

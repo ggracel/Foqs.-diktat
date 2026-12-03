@@ -186,6 +186,24 @@ class SettingsActivity : Activity() {
         col.addView(toggle("Vpisuj sproti", "Besede se vpisujejo med govorom. Izklopljeno: vse naenkrat na koncu.", Prefs.live(this)) {
             Prefs.setLive(this, it)
         }, gap(8f))
+        col.addView(toggle("Samodejno končaj, ko utihneš", "Ko nehaš govoriti, se besedilo vpiše samo. Izklopljeno: končaš z drugim pritiskom.", Prefs.autoStop(this)) {
+            Prefs.setAutoStop(this, it)
+        }, gap(8f))
+        lateinit var pauseBtn: Button
+        pauseBtn = button(pauseLabel(), false) {
+            val next = when (Prefs.autoPause(this)) {
+                1.5f -> 2f
+                2f -> 3f
+                else -> 1.5f
+            }
+            Prefs.setAutoPause(this, next)
+            pauseBtn.text = pauseLabel()
+        }
+        col.addView(pauseBtn, gap(8f))
+        col.addView(
+            txt("Velja samo, ko je vklopljeno samodejno končanje. Daljši premor ti pusti več časa za razmislek sredi stavka.",
+                12.5f, mut, false), gap(6f)
+        )
         col.addView(toggle("Po vpisu počisti odložišče", "Tekst po vpisu ne ostane v odložišču. Če vpis ne uspe, ostane, da ga prilepiš sam.", Prefs.clearClip(this)) {
             Prefs.setClearClip(this, it)
         }, gap(8f))
@@ -321,6 +339,12 @@ class SettingsActivity : Activity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun pauseLabel(): String {
+        val p = Prefs.autoPause(this)
+        val s = if (p == 1.5f) "1,5" else p.toInt().toString()
+        return "Premor pred koncem: $s s"
     }
 
     private fun askMic() {

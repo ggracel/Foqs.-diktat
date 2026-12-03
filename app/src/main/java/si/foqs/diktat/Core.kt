@@ -24,6 +24,14 @@ object Prefs {
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 
+    /** Diktiranje se konca samo, ko uporabnik utihne. Izklopljeno: konca ga z drugim pritiskom. */
+    fun autoStop(c: Context): Boolean = sp(c).getBoolean("autoStop", false)
+    fun setAutoStop(c: Context, v: Boolean) = sp(c).edit().putBoolean("autoStop", v).apply()
+
+    /** Koliko sekund tisine pomeni konec (1.5, 2 ali 3). */
+    fun autoPause(c: Context): Float = sp(c).getFloat("autoPause", 2f)
+    fun setAutoPause(c: Context, v: Float) = sp(c).edit().putFloat("autoPause", v).apply()
+
     /** Po uspesnem vpisu pocisti odlozisce, da tekst ne ostane tam. */
     fun clearClip(c: Context): Boolean = sp(c).getBoolean("clearClip", false)
     fun setClearClip(c: Context, v: Boolean) = sp(c).edit().putBoolean("clearClip", v).apply()

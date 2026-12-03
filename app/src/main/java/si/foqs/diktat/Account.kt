@@ -178,6 +178,12 @@ object Account {
         if (o.has("is_admin")) isAdmin = o.optBoolean("is_admin", false)
     }
 
+    /**
+     * Ali je to lastnikov racun. O tem odloca streznik, aplikacija si odgovor samo zapomni,
+     * da se zavihek Poraba pokaze takoj. Podatke o drugih ljudeh streznik da samo lastniku.
+     */
+    fun isAdminCached(c: Context): Boolean = sp(c).getBoolean("admin", false)
+
     // ---------------------------------------------------------------- Soniox kljuc
 
     /** Zacasen Soniox kljuc. Hrani se samo v pomnilniku in velja najvec eno uro. Klici izven glavne niti. */
@@ -210,7 +216,7 @@ object Account {
     /** Kljuc pripravi vnaprej (ko se odpre tipkovnica), da prvi stavek ne caka. */
     fun prefetch(c: Context) {
         val app = c.applicationContext
-        if (!loggedIn(app) || Prefs.key(app).isNotEmpty()) return
+        if (!loggedIn(app)) return
         if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) return
         Thread({ sonioxKey(app) }, "diktat-prefetch").start()
     }
@@ -237,6 +243,7 @@ object Account {
     fun refresh(c: Context): Boolean {
         if (!loggedIn(c)) return false
         val (code, _) = call(c, JSONObject().put("action", "me"))
+        if (code == 200) sp(c).edit().putBoolean("admin", isAdmin).apply()
         return code == 200
     }
 }

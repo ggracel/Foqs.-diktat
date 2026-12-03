@@ -27,10 +27,6 @@ import android.widget.Toast
 /** Edini pravi zaslon aplikacije: dovoljenja, kljuc, stikala in testno polje. */
 class SettingsActivity : Activity() {
 
-    companion object {
-        /** Odpri nastavitve tudi brez prijave (za vpis lastnega Soniox kljuca). */
-        const val EXTRA_NO_LOGIN = "noLogin"
-    }
 
     private val bg = 0xFF0F0D0E.toInt()
     private val panel = 0xFF1A1718.toInt()
@@ -43,13 +39,10 @@ class SettingsActivity : Activity() {
 
     private lateinit var micRow: TextView
     private lateinit var a11yRow: TextView
-    private lateinit var keyRow: TextView
     private lateinit var accRow: TextView
     private lateinit var accBtn: Button
     private lateinit var uServer: TextView
     private lateinit var uAdminBtn: Button
-    private lateinit var keyField: EditText
-    private lateinit var regionBtn: Button
     private lateinit var testBtn: Button
     private lateinit var statusLine: TextView
     private lateinit var updLine: TextView
@@ -82,8 +75,9 @@ class SettingsActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
 
-        // Brez prijave in brez lastnega kljuca: najprej prijavno okno.
-        if (!Prefs.hasKeySource(this) && !intent.getBooleanExtra(EXTRA_NO_LOGIN, false)) {
+        Prefs.dropOldKey(this)
+        // Brez prijave: najprej prijavno okno.
+        if (!Account.loggedIn(this)) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
@@ -151,61 +145,15 @@ class SettingsActivity : Activity() {
         }
         col.addView(accRow, gap(8f))
         accBtn = button("", false) {
-            if (Account.loggedIn(this)) {
-                Account.signOut(this)
-                refresh()
-            } else {
-                startActivity(Intent(this, LoginActivity::class.java))
-            }
+            // Odjava: nazaj na prijavno okno.
+            Account.signOut(this)
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
         }
         col.addView(accBtn, gap(8f))
         col.addView(
-            txt("S foqs. računom ključa ni treba vpisovati. Aplikacija ga dobi sama in velja največ eno uro.", 12.5f, mut, false),
+            txt("Ena prijava za vse foqs. aplikacije.", 12.5f, mut, false),
             gap(8f)
-        )
-
-        col.addView(section("Lasten Soniox ključ · neobvezno"), gap(28f))
-        col.addView(
-            txt("Če je tu shranjen ključ, ga aplikacija uporabi namesto računa. Poraba gre potem na tvoj Soniox račun in se pri foqs. računu ne šteje.", 12.5f, mut, false),
-            gap(6f)
-        )
-        keyField = EditText(this).apply {
-            hint = "Prilepi ključ"
-            setHintTextColor(0xFF6F6869.toInt())
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            background = box(panel, line)
-            setPadding(dp(14f), dp(13f), dp(14f), dp(13f))
-            isSingleLine = true
-        }
-        col.addView(keyField, gap(8f))
-        col.addView(button("Shrani ključ", true) {
-            val v = keyField.text.toString().trim()
-            if (v.isEmpty()) {
-                Toast.makeText(this, "Polje je prazno", Toast.LENGTH_SHORT).show()
-            } else {
-                Prefs.setKey(this, v)
-                keyField.setText("")
-                Toast.makeText(this, "Ključ shranjen", Toast.LENGTH_SHORT).show()
-                refresh()
-            }
-        }, gap(8f))
-        keyRow = txt("", 13f, mut, false)
-        col.addView(keyRow, gap(8f))
-        col.addView(button("Odstrani lasten ključ", false) {
-            Prefs.setKey(this, "")
-            Toast.makeText(this, "Ključ odstranjen", Toast.LENGTH_SHORT).show()
-            refresh()
-        }, gap(8f))
-        regionBtn = button("", false) {
-            Prefs.setRegion(this, if (Prefs.region(this) == "us") "eu" else "us")
-            refresh()
-        }
-        col.addView(regionBtn, gap(8f))
-        col.addView(
-            txt("Regija mora biti ista kot pri projektu v Soniox konzoli. Tvoj projekt je v ZDA.", 12.5f, mut, false),
-            gap(6f)
         )
 
         // --- 3. stikala
@@ -299,8 +247,10 @@ class SettingsActivity : Activity() {
         super.onResume()
         Dictation.addListener(onChange)
         Updater.addListener(onUpdate)
+        applyAdmin()
         showTab(currentTab)
         refresh()
+        checkAdmin()
         renderUpdate()
         // Tiho pogleda, ali je kaj novega, najvec enkrat na 10 minut.
         val since = SystemClock.elapsedRealtime() - Updater.lastCheck
@@ -348,11 +298,6 @@ class SettingsActivity : Activity() {
             accRow.setTextColor(Color.WHITE)
             accBtn.text = "Prijava"
         }
-        val k = Prefs.key(this)
-        keyRow.text = if (k.isEmpty()) "Lasten ključ ni shranjen."
-        else "Shranjen ključ: ••••" + k.takeLast(4) + " (ostane samo na tem telefonu)"
-        keyRow.setTextColor(mut)
-        regionBtn.text = if (Prefs.region(this) == "eu") "Regija: EU (tapni za ZDA)" else "Regija: ZDA (tapni za EU)"
         renderState()
     }
 
@@ -593,9 +538,7 @@ class SettingsActivity : Activity() {
             uAdminBtn.visibility = View.GONE
             return
         }
-        if (Prefs.key(this).isNotEmpty()) {
-            uServer.text = "Uporabljaš lasten Soniox ključ, zato se poraba pri foqs. računu ne šteje."
-        } else if (Account.usedSeconds < 0) {
+        if (Account.usedSeconds < 0) {
             uServer.text = "Nalagam ..."
         } else if (!Account.member) {
             uServer.text = "Tvoj račun še nima dostopa do diktata."
@@ -603,7 +546,22 @@ class SettingsActivity : Activity() {
             uServer.text = Usage.fmtTime(Account.usedSeconds) + " od " + Usage.fmtTime(Account.limitSeconds) +
                 " na mesec"
         }
-        uAdminBtn.visibility = if (Account.isAdmin) View.VISIBLE else View.GONE
+        uAdminBtn.visibility = if (Account.isAdminCached(this)) View.VISIBLE else View.GONE
+    }
+
+    /** Zavihek Poraba vidi samo lastnik aplikacije. Ostali imajo Nastavitve in Zasebnost. */
+    private fun applyAdmin() {
+        val admin = Account.isAdminCached(this)
+        tabUsage.visibility = if (admin) View.VISIBLE else View.GONE
+        if (!admin && currentTab == 1) showTab(0)
+    }
+
+    private fun checkAdmin() {
+        val app = applicationContext
+        Thread({
+            Account.refresh(app)
+            runOnUiThread { if (!isFinishing && !isDestroyed) applyAdmin() }
+        }, "diktat-admin").start()
     }
 
     private fun loadServer() {

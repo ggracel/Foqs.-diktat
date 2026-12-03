@@ -11,15 +11,6 @@ import android.os.Vibrator
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("diktat", Context.MODE_PRIVATE)
 
-    fun key(c: Context): String = sp(c).getString("key", "") ?: ""
-    fun setKey(c: Context, v: String) = sp(c).edit().putString("key", v.trim()).apply()
-
-    /** "us" ali "eu". Mora se ujemati z regijo projekta v Soniox konzoli. */
-    fun region(c: Context): String = sp(c).getString("region", "us") ?: "us"
-    fun setRegion(c: Context, v: String) = sp(c).edit().putString("region", v).apply()
-    fun host(c: Context): String =
-        if (region(c) == "eu") "stt-rt.eu.soniox.com" else "stt-rt.soniox.com"
-
     fun live(c: Context): Boolean = sp(c).getBoolean("live", false)
     fun setLive(c: Context, v: Boolean) = sp(c).edit().putBoolean("live", v).apply()
 
@@ -43,8 +34,14 @@ object Prefs {
     fun tested(c: Context): Boolean = sp(c).getBoolean("tested", false)
     fun setTested(c: Context, v: Boolean) = sp(c).edit().putBoolean("tested", v).apply()
 
-    /** Ali ima aplikacija od kod dobiti Soniox kljuc: lasten kljuc ali foqs. racun. */
-    fun hasKeySource(c: Context): Boolean = key(c).isNotEmpty() || Account.loggedIn(c)
+    /** Soniox kljuc pride samo s streznika, zato je pogoj prijava s foqs. racunom. */
+    fun hasKeySource(c: Context): Boolean = Account.loggedIn(c)
+
+    /** Stare verzije so imele lasten kljuc shranjen na telefonu. Ni vec v uporabi, zato ga pobrisemo. */
+    fun dropOldKey(c: Context) {
+        val p = sp(c)
+        if (p.contains("key") || p.contains("region")) p.edit().remove("key").remove("region").apply()
+    }
 
     fun bubbleX(c: Context): Int = sp(c).getInt("bx", -1)
     fun bubbleY(c: Context): Int = sp(c).getInt("by", -1)

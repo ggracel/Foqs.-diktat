@@ -121,8 +121,7 @@ class RecordService : Service() {
     // ---------------------------------------------------------------- zacetek
 
     private fun begin() {
-        val ownKey = Prefs.key(this)
-        if (ownKey.isEmpty() && !Account.loggedIn(this)) {
+        if (!Account.loggedIn(this)) {
             fail("Najprej se prijavi")
             return
         }
@@ -157,25 +156,21 @@ class RecordService : Service() {
         // Mikrofon zacne takoj, zvok se hrani, dokler povezava ne stece.
         audioThread = Thread({ recordLoop(mySession) }, "diktat-mic").also { it.start() }
 
-        if (ownKey.isNotEmpty()) {
-            accountMode = false
-            connect(mySession, ownKey, Prefs.host(this))
-        } else {
-            accountMode = true
-            val app = applicationContext
-            Thread({
-                val r = Account.sonioxKey(app)
-                main.post {
-                    if (session != mySession || delivered) return@post
-                    if (r.key.isEmpty()) {
-                        recording = false
-                        fail(r.error)
-                    } else {
-                        connect(mySession, r.key, r.host)
-                    }
+        // Zacasen kljuc pride s streznika (obicajno je ze pripravljen, ker ga zahtevamo ob odprtju tipkovnice).
+        accountMode = true
+        val app = applicationContext
+        Thread({
+            val r = Account.sonioxKey(app)
+            main.post {
+                if (session != mySession || delivered) return@post
+                if (r.key.isEmpty()) {
+                    recording = false
+                    fail(r.error)
+                } else {
+                    connect(mySession, r.key, r.host)
                 }
-            }, "diktat-key").start()
-        }
+            }
+        }, "diktat-key").start()
         main.postDelayed({ if (session == mySession) stopDictation() }, MAX_MS)
     }
 

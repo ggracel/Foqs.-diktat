@@ -54,7 +54,6 @@ class LoginActivity : Activity() {
     private lateinit var goBtn: TextView
     private lateinit var status: TextView
     private lateinit var switchBtn: TextView
-    private lateinit var ownKeyBtn: TextView
 
     private var signUp = false
     private var busy = false
@@ -151,17 +150,6 @@ class LoginActivity : Activity() {
         }
         col.addView(switchBtn, gap(18f))
 
-        ownKeyBtn = text("Imam svoj Soniox ključ", 13.5f, mut, false).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10f), 0, dp(10f))
-            setOnClickListener {
-                startActivity(Intent(this@LoginActivity, SettingsActivity::class.java)
-                    .putExtra(SettingsActivity.EXTRA_NO_LOGIN, true))
-                finish()
-            }
-        }
-        col.addView(ownKeyBtn, gap(2f))
-
         playIntro()
     }
 
@@ -197,10 +185,8 @@ class LoginActivity : Activity() {
             v.animate().alpha(1f).translationY(0f).setStartDelay(700L + i * 90L).setDuration(460)
                 .setInterpolator(DecelerateInterpolator(2f)).start()
         }
-        for ((i, v) in listOf<View>(switchBtn, ownKeyBtn).withIndex()) {
-            v.alpha = 0f
-            v.animate().alpha(1f).setStartDelay(1050L + i * 90L).setDuration(420).start()
-        }
+        switchBtn.alpha = 0f
+        switchBtn.animate().alpha(1f).setStartDelay(1050L).setDuration(420).start()
     }
 
     /** Preklop med prijavo in novim racunom: polje Ime se gladko odpre ali zapre. */
@@ -321,7 +307,6 @@ class LoginActivity : Activity() {
             logo.animate().alpha(0f).setDuration(240).start()
             tagline.animate().alpha(0f).setDuration(200).start()
             switchBtn.animate().alpha(0f).setDuration(160).start()
-            ownKeyBtn.animate().alpha(0f).setDuration(160).start()
         }, wait)
     }
 

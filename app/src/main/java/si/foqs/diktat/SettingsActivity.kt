@@ -3,6 +3,7 @@ package si.foqs.diktat
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,6 +22,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -189,21 +191,57 @@ class SettingsActivity : Activity() {
         col.addView(toggle("Samodejno končaj, ko utihneš", "Ko nehaš govoriti, se besedilo vpiše samo. Izklopljeno: končaš z drugim pritiskom.", Prefs.autoStop(this)) {
             Prefs.setAutoStop(this, it)
         }, gap(8f))
-        lateinit var pauseBtn: Button
-        pauseBtn = button(pauseLabel(), false) {
-            val next = when (Prefs.autoPause(this)) {
-                1.5f -> 2f
-                2f -> 3f
-                else -> 1.5f
-            }
-            Prefs.setAutoPause(this, next)
-            pauseBtn.text = pauseLabel()
-        }
-        col.addView(pauseBtn, gap(8f))
-        col.addView(
-            txt("Velja samo, ko je vklopljeno samodejno končanje. Daljši premor ti pusti več časa za razmislek sredi stavka.",
-                12.5f, mut, false), gap(6f)
+        // premor pred koncem: drsnik od 1 do 6 sekund v korakih po pol sekunde, pod njim polje za preizkus
+        val pauseCard = card()
+        val pauseTitle = txt(pauseLabel(), 15f, Color.WHITE, true)
+        pauseCard.addView(pauseTitle)
+        pauseCard.addView(
+            txt("Koliko tišine pomeni, da si končal. Daljši premor ti pusti več časa za razmislek sredi stavka.",
+                12.5f, mut, false), gap(3f)
         )
+        val pauseBar = SeekBar(this).apply {
+            max = 10 // 0..10 pomeni 1,0 do 6,0 s
+            progress = ((Prefs.autoPause(this@SettingsActivity) - 1f) * 2f + 0.5f).toInt().coerceIn(0, 10)
+            progressTintList = ColorStateList.valueOf(teal)
+            thumbTintList = ColorStateList.valueOf(teal)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    Prefs.setAutoPause(this@SettingsActivity, 1f + value * 0.5f)
+                    pauseTitle.text = pauseLabel()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        pauseCard.addView(pauseBar, gap(12f))
+        val ends = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        ends.addView(txt("1 s", 12f, mut, false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        ends.addView(txt("6 s", 12f, mut, false))
+        pauseCard.addView(ends, gap(2f))
+        val pauseField = EditText(this).apply {
+            hint = "Preizkus: tapni gumb, povej stavek in utihni"
+            setHintTextColor(0xFF6F6869.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = box(0xFF141112.toInt(), line)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+        }
+        pauseCard.addView(pauseField, gap(14f))
+        pauseCard.addView(button("Preizkusi premor", false) {
+            if (!ready()) {
+                Toast.makeText(this, "Najprej uredi dovoljenji in prijavo", Toast.LENGTH_SHORT).show()
+            } else if (!Prefs.autoStop(this)) {
+                Toast.makeText(this, "Najprej vklopi Samodejno končaj, ko utihneš", Toast.LENGTH_LONG).show()
+            } else {
+                pauseField.requestFocus()
+                Dictation.toggle(this)
+            }
+        }, gap(8f))
+        col.addView(pauseCard, gap(8f))
         col.addView(toggle("Po vpisu počisti odložišče", "Tekst po vpisu ne ostane v odložišču. Če vpis ne uspe, ostane, da ga prilepiš sam.", Prefs.clearClip(this)) {
             Prefs.setClearClip(this, it)
         }, gap(8f))
@@ -342,8 +380,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun pauseLabel(): String {
-        val p = Prefs.autoPause(this)
-        val s = if (p == 1.5f) "1,5" else p.toInt().toString()
+        val half = (Prefs.autoPause(this) * 2f + 0.5f).toInt() // v polovicah sekunde
+        val s = if (half % 2 == 0) (half / 2).toString() else (half / 2).toString() + ",5"
         return "Premor pred koncem: $s s"
     }
 

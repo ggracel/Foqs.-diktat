@@ -32,6 +32,13 @@ object Prefs {
     fun autoPause(c: Context): Float = sp(c).getFloat("autoPause", 2f)
     fun setAutoPause(c: Context, v: Float) = sp(c).edit().putFloat("autoPause", v).apply()
 
+    /**
+     * Slog zapisa: "none" (surov prepis), "casual" (pogovorno) ali "formal" (formalno).
+     * Pri slogu gre besedilo po koncu diktiranja se skozi jezikovni model. Privzeto izklopljeno.
+     */
+    fun style(c: Context): String = sp(c).getString("style", "none") ?: "none"
+    fun setStyle(c: Context, v: String) = sp(c).edit().putString("style", v).apply()
+
     /** Po uspesnem vpisu pocisti odlozisce, da tekst ne ostane tam. */
     fun clearClip(c: Context): Boolean = sp(c).getBoolean("clearClip", false)
     fun setClearClip(c: Context, v: Boolean) = sp(c).edit().putBoolean("clearClip", v).apply()

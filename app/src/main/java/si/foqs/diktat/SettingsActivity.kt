@@ -188,6 +188,44 @@ class SettingsActivity : Activity() {
         col.addView(toggle("Vpisuj sproti", "Besede se vpisujejo med govorom. Izklopljeno: vse naenkrat na koncu.", Prefs.live(this)) {
             Prefs.setLive(this, it)
         }, gap(8f))
+        // slog zapisa: Brez / Pogovorno / Formalno
+        val styleCard = card()
+        styleCard.addView(txt("Slog zapisa", 15f, Color.WHITE, true))
+        styleCard.addView(
+            txt("Kako naj bo besedilo zapisano. S slogom se vpiše na koncu, ne sproti.", 12.5f, mut, false), gap(3f)
+        )
+        val styleSeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = box(0xFF141112.toInt(), line)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        val styleNote = txt("", 12.5f, mut, false)
+        val styleKeys = arrayOf("none", "casual", "formal")
+        val styleLabels = arrayOf("Brez", "Pogovorno", "Formalno")
+        val styleViews = ArrayList<TextView>()
+        val paintStyle = {
+            val cur = Prefs.style(this)
+            for (i in styleViews.indices) styleTab(styleViews[i], styleKeys[i] == cur)
+            styleNote.text = when (cur) {
+                "casual" -> "Kot sporočilo prijatelju: tvoje besede ostanejo take, kot si jih rekel, manj ločil, brez pike na koncu. Besedilo gre za hip skozi jezikovni model."
+                "formal" -> "Kot e-pošta stranki: knjižni zapis in polna ločila, pomen ostane isti. Besedilo gre za hip skozi jezikovni model."
+                else -> "Besedilo se vpiše točno tako, kot je bilo prepoznano. Skozi dodaten model ne gre nič."
+            }
+        }
+        for (i in styleKeys.indices) {
+            val key = styleKeys[i]
+            val t = tabButton(styleLabels[i]) {
+                Prefs.setStyle(this, key)
+                paintStyle()
+            }
+            t.textSize = 13.5f
+            styleViews.add(t)
+            styleSeg.addView(t, LinearLayout.LayoutParams(0, dp(40f), 1f))
+        }
+        styleCard.addView(styleSeg, gap(12f))
+        styleCard.addView(styleNote, gap(10f))
+        paintStyle()
+        col.addView(styleCard, gap(8f))
         col.addView(toggle("Samodejno končaj, ko utihneš", "Ko nehaš govoriti, se besedilo vpiše samo. Izklopljeno: končaš z drugim pritiskom.", Prefs.autoStop(this)) {
             Prefs.setAutoStop(this, it)
         }, gap(8f))
@@ -609,9 +647,10 @@ class SettingsActivity : Activity() {
         val points = arrayOf(
             arrayOf("Nič se ne shranjuje", "Aplikacija ne hrani ne zvoka ne besedila. Zgodovine diktiranja ni."),
             arrayOf("Nič se ne uporablja za učenje", "Tvoj govor in besedilo se ne uporabljata za učenje nobenega modela."),
-            arrayOf("Nihče ne vidi, kaj si povedal", "Ne avtor aplikacije ne kdorkoli drug. Besedilo gre samo v polje, kamor diktiraš."),
+            arrayOf("Nihče ne vidi, kaj si povedal", "Ne avtor aplikacije ne kdorkoli drug. Besedilo gre v polje, kamor diktiraš."),
             arrayOf("Zapiše se samo čas", "Strežnik ve le, koliko sekund si govoril ta mesec. Nikoli, kaj."),
             arrayOf("Mikrofon je odprt samo med diktiranjem", "Vklopi se ob pritisku in ugasne takoj, ko končaš."),
+            arrayOf("Slog zapisa je tvoja izbira", "Privzeto je izklopljen. Če vklopiš Pogovorno ali Formalno, gre besedilo za hip skozi jezikovni model, ki ga preoblikuje. Na naših strežnikih se ne shrani."),
             arrayOf("Zaslona ne beremo", "Dovoljenje za dostopnost se uporabi samo za vpis besedila in prikaz kapsule.")
         )
         for (pt in points) {
@@ -640,7 +679,7 @@ class SettingsActivity : Activity() {
         p.addView(section("Podrobneje"), gap(28f))
         p.addView(
             txt(
-                "Zvok med diktiranjem obdela Soniox. Po njihovi politiki zvoka in prepisa pri tem načinu ne hranijo in ju ne uporabljajo za učenje. Besedilo po vpisu ostane v aplikaciji, kamor si ga vpisal, in v odložišču telefona. Če nočeš, da ostane v odložišču, v Nastavitvah vklopi Po vpisu počisti odložišče.",
+                "Zvok med diktiranjem obdela Soniox. Po njihovi politiki zvoka in prepisa pri tem načinu ne hranijo in ju ne uporabljajo za učenje. Besedilo po vpisu ostane v aplikaciji, kamor si ga vpisal, in v odložišču telefona. Če nočeš, da ostane v odložišču, v Nastavitvah vklopi Po vpisu počisti odložišče. Če vklopiš slog zapisa, besedilo (ne zvoka) po koncu diktiranja obdela še jezikovni model Claude podjetja Anthropic. Pri nas se pri tem ne shrani in ne zapiše v dnevnik; kako z njim ravna Anthropic, določajo njihovi pogoji za API. Brez sloga tega koraka ni.",
                 13.5f, mut, false
             ), gap(8f)
         )

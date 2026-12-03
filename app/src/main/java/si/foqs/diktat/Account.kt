@@ -286,6 +286,21 @@ object Account {
         return code == 200
     }
 
+    // ---------------------------------------------------------------- slog zapisa
+
+    /**
+     * Besedilo preoblikuje v izbrani slog (casual ali formal). Klice se samo, ce je uporabnik slog vklopil.
+     * null: ni slo (ni povezave, slog na strezniku ni nastavljen). Takrat se vpise surov prepis.
+     * Klici izven glavne niti.
+     */
+    fun restyle(c: Context, text: String, style: String): String? {
+        if (!loggedIn(c) || text.isBlank()) return null
+        val (code, o) = call(c, JSONObject().put("action", "style").put("style", style).put("text", text))
+        if (code != 200) return null
+        val out = o.optString("text", "").trim()
+        return if (out.isEmpty()) null else out
+    }
+
     // ---------------------------------------------------------------- lastnik: ljudje in dostop
 
     /** Seznam ljudi z dostopom in prosenj. null: ni povezave ali ni pravic. Klici izven glavne niti. */

@@ -78,6 +78,9 @@ class RecordService : Service() {
     @Volatile private var lastLoudAt = 0L
     @Volatile private var heardText = false
     private var autoTick: Runnable? = null
+
+    // Slog zapisa: po koncu diktiranja caka na preoblikovano besedilo s streznika.
+    private var styling = false
     private var accountMode = false
 
     // Ponovna povezava sredi diktiranja: zvok, ki ga streznik se ni dokoncno prepisal, hranimo in posljemo znova.
@@ -111,6 +114,10 @@ class RecordService : Service() {
         if (!goForeground()) {
             Dictation.set(Dictation.State.ERROR, "Ni dovoljenja za mikrofon")
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (styling) {
+            // Besedilo se ravno preoblikuje v slog: novega diktiranja ne zacnemo, da se nic ne izgubi.
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_START && !recording && delivered) {
@@ -473,6 +480,8 @@ class RecordService : Service() {
     /** Nacin "vpisuj sproti": vpise samo ze dokoncne besede. */
     private fun flushLive() {
         if (delivered || liveBroken) return
+        // S slogom se besedilo vpise sele na koncu, ko je preoblikovano. Sproti bi vpisali surovega.
+        if (Prefs.style(this) != "none") return
         if (SystemClock.elapsedRealtime() < liveRetryAt) return
         val svc = DiktatA11yService.instance ?: return
         val full = synchronized(lock) { finalText.toString() }
@@ -491,20 +500,50 @@ class RecordService : Service() {
         }
     }
 
-    private fun deliver() {
-        if (delivered) return
-        delivered = true
-        recording = false
+    /** styled: besedilo, ki se je vrnilo iz sloga (ali surovo, ce slog ni uspel). null: prvi klic. */
+    private fun deliver(styled: String? = null) {
+        if (styled == null) {
+            if (delivered) return
+            delivered = true
+            recording = false
+        }
 
         val all = synchronized(lock) { finalText.toString() + partial }
-        val full = all.trim()
+        val raw = all.trim()
         val rest = if (liveInserted > 0 && liveInserted <= all.length) all.substring(liveInserted) else all
 
-        if (full.isEmpty()) {
+        if (raw.isEmpty()) {
             Dictation.set(Dictation.State.ERROR, "Nič nisem slišal")
             finishService()
             return
         }
+
+        // Slog zapisa (ce ga je uporabnik vklopil): besedilo gre najprej na streznik, vpise se preoblikovano.
+        // Ce slog ne uspe ali traja predolgo, se vpise surov prepis. Diktat se nikoli ne izgubi.
+        val style = Prefs.style(this)
+        if (styled == null && style != "none" && liveInserted == 0) {
+            styling = true
+            Dictation.set(Dictation.State.FINISHING)
+            val mySession = session
+            val app = applicationContext
+            Thread({
+                val out = Account.restyle(app, raw, style)
+                main.post {
+                    if (session == mySession && styling) {
+                        styling = false
+                        deliver(out ?: raw)
+                    }
+                }
+            }, "diktat-style").start()
+            main.postDelayed({
+                if (session == mySession && styling) {
+                    styling = false
+                    deliver(raw)
+                }
+            }, 10_000L)
+            return
+        }
+        val full = styled ?: raw
 
         val svc = DiktatA11yService.instance
         var ok = false
@@ -602,6 +641,7 @@ class RecordService : Service() {
     }
 
     private fun finishService() {
+        styling = false
         recordUsage()
         session++
         main.removeCallbacksAndMessages(null)

@@ -6,11 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * Storitev za dostopnost. Dela samo dvoje:
@@ -37,10 +39,39 @@ class DiktatA11yService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        overlay = Overlay(this).also { it.attach() }
+        overlay = Overlay(this).also {
+            it.attach()
+            it.setKeyboard(keyboardTop())
+        }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    private val checkKeyboard = Runnable { overlay?.setKeyboard(keyboardTop()) }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val t = event?.eventType ?: return
+        if (t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            // Okna se ob odpiranju tipkovnice spremenijo veckrat zapored, zato pocakamo trenutek.
+            main.removeCallbacks(checkKeyboard)
+            main.postDelayed(checkKeyboard, 120)
+        }
+    }
+
+    /** Zgornji rob tipkovnice v pikslih. -1 pomeni, da tipkovnica ni odprta. */
+    fun keyboardTop(): Int {
+        try {
+            val r = Rect()
+            for (w in windows) {
+                if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    w.getBoundsInScreen(r)
+                    return maxOf(0, r.top)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return -1
+    }
 
     override fun onInterrupt() {}
 

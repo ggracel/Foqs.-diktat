@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>foqs. diktat - animacije</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Michroma&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f0d0e;--panel:#1a1718;--line:#2d2829;--line2:#3a3435;--tx:#f3f1f1;--mut:#a39c9d;--dim:#6f6869;--teal:#46BEC5;--red:#f07a7a;--amber:#f0b45a;
+--h:"Michroma","Hanken Grotesk",system-ui,sans-serif;--b:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--k:1;
+--over14:cubic-bezier(.3,1.45,.6,1);--over22:cubic-bezier(.3,1.9,.55,1);--over16:cubic-bezier(.3,1.55,.6,1);--decel:cubic-bezier(.08,.72,.2,1)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--b);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:-20% -10% auto -10%;height:70vh;background:radial-gradient(60% 60% at 70% 20%,rgba(70,190,197,.12),transparent 70%);pointer-events:none}
+b{color:#fff}.t{color:var(--teal);font-weight:600}
+.top{position:sticky;top:0;z-index:20;background:rgba(15,13,14,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top .in{max-width:1120px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{height:22px;display:block}
+.brand span{font-family:var(--h);font-size:11px;letter-spacing:.14em;color:var(--mut);text-transform:uppercase;padding-left:10px;border-left:1px solid var(--line2)}
+.speed{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;color:var(--mut);font:600 13px var(--b);padding:7px 13px;border-radius:999px;cursor:pointer}
+.seg button.on{background:var(--teal);color:#0b2b2d}
+.wrap{position:relative;max-width:1120px;margin:0 auto;padding:40px 22px 90px}
+.eyebrow{font-family:var(--h);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--teal);display:flex;align-items:center;gap:10px}
+.eyebrow:before{content:"";width:22px;height:1px;background:var(--teal)}
+h1{font-family:var(--h);font-weight:400;font-size:clamp(21px,3.1vw,32px);line-height:1.2;margin:14px 0 14px}
+h2{font-family:var(--h);font-weight:400;font-size:clamp(16px,2vw,20px);margin:0 0 8px}
+h3{font:700 16.5px var(--b);margin:0}
+.lead{font-size:17px;color:#d6d1d2;max-width:60ch;margin:0}
+.sec{margin-top:64px}
+.hero{display:grid;grid-template-columns:1fr auto;gap:44px;align-items:center}
+.steps{list-style:none;margin:26px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.steps li{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;border:1px solid transparent;color:var(--dim);transition:all .3s}
+.steps li i{font:400 11px var(--h);font-style:normal;width:22px;color:inherit}
+.steps li.on{color:#fff;background:var(--panel);border-color:var(--line2)}
+.steps li.on i{color:var(--teal)}
+.steps li small{margin-left:auto;font-size:12px;color:var(--dim);white-space:nowrap}
+.btn{border:1px solid var(--line2);background:var(--panel);color:#fff;font:600 13.5px var(--b);padding:9px 14px;border-radius:10px;cursor:pointer;transition:border-color .2s,transform .12s}
+.btn:hover{border-color:var(--teal)}.btn:active{transform:scale(.96)}
+.btn.p{background:var(--teal);border-color:var(--teal);color:#0b2b2d}
+
+/* telefon */
+.phone{position:relative;width:300px;height:610px;border-radius:40px;background:#050505;border:1px solid #3b3637;box-shadow:0 0 0 6px #171415,0 0 0 7px #2e292a,0 40px 80px -30px rgba(0,0,0,.9),0 0 90px -30px rgba(70,190,197,.35);flex:none}
+.side{position:absolute;right:-10px;top:160px;width:4px;height:60px;border-radius:3px;background:#3b3637;transition:all .12s}
+.side.hit{background:var(--teal);box-shadow:0 0 16px 3px rgba(70,190,197,.8);transform:translateX(-2px)}
+.scr{position:absolute;inset:7px;border-radius:34px;background:#121112;overflow:hidden;display:flex;flex-direction:column}
+.cam{position:absolute;top:10px;left:50%;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:#000;border:1px solid #262223;z-index:9}
+.sb{height:36px;flex:none}
+.chead{display:flex;align-items:center;gap:9px;padding:6px 14px 10px;border-bottom:1px solid #232021;font-size:14px;font-weight:600}
+.av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#46BEC5,#2a7f85);display:grid;place-items:center;font-size:11px;color:#06282a;font-weight:700}
+.msgs{flex:1;padding:12px 12px 6px;display:flex;flex-direction:column;gap:7px;justify-content:flex-end;min-height:0}
+.bub{max-width:78%;padding:8px 11px;border-radius:15px;border-bottom-left-radius:5px;font-size:13px;line-height:1.35;background:#242021;color:#e9e6e6;align-self:flex-start}
+.inp{margin:6px 10px 8px;min-height:38px;border-radius:19px;background:#1d1a1b;border:1px solid #2f2a2b;padding:9px 13px;font-size:13px;line-height:1.35;color:#fff;transition:border-color .3s,box-shadow .3s;flex:none}
+.inp.glow{border-color:var(--teal);box-shadow:0 0 0 3px rgba(70,190,197,.16)}
+.inp .plh{color:#6c6566}
+.car{display:inline-block;width:1.5px;height:14px;background:var(--teal);margin-left:1px;animation:blink 1s steps(2) infinite;vertical-align:-2px}
+@keyframes blink{50%{opacity:0}}
+.kb{height:0;flex:none;background:#1a1718;border-top:1px solid #232021;overflow:hidden;transition:height calc(.28s*var(--k)) var(--decel)}
+.kb.up{height:150px}
+.kb div{padding:10px 7px;display:grid;grid-template-rows:repeat(4,27px);gap:6px}
+.kb i{display:flex;gap:4px;justify-content:center}
+.kb i s{flex:1;max-width:23px;border-radius:5px;background:#2a2627}
+.kb i s.w{max-width:130px;flex:6}
+.ovl{position:absolute;inset:0;pointer-events:none;z-index:8}
+
+/* kapsula - enake mere kot v aplikaciji (1 px = 1 dp) */
+.pillhost{position:absolute;top:44px;left:0;right:0;display:flex;justify-content:center;pointer-events:none}
+.stage .pillhost{position:static}
+#heroPill{transform:scale(.86);transform-origin:top center}
+.pill{display:flex;align-items:center;background:rgba(10,9,9,.95);border:1px solid #2f3b3c;border-radius:24px;padding:10px 16px 10px 14px;box-shadow:0 8px 22px -6px rgba(0,0,0,.85);opacity:0;transform:translateY(-36px) scale(.82);transition:border-color .25s,box-shadow .25s}
+.pill.in{opacity:1;transform:none;transition:opacity calc(.2s*var(--k)),transform calc(.3s*var(--k)) var(--over14),border-color .25s,box-shadow .25s}
+.pill.out{opacity:0;transform:translateY(-26px) scale(.9);transition:opacity calc(.19s*var(--k)),transform calc(.19s*var(--k)) ease-in}
+.pill.rec{border-color:rgba(70,190,197,.6);box-shadow:0 8px 22px -6px rgba(0,0,0,.85),0 0 26px -8px rgba(70,190,197,.6)}
+.pill.ok{border-color:var(--teal)}.pill.err{border-color:var(--red)}
+.pill canvas.wave{width:34px;height:22px;flex:none}
+.pill .spin{width:18px;height:18px;border-radius:50%;border:2px solid #2f3b3c;border-top-color:var(--teal);animation:sp calc(.75s*var(--k)) linear infinite;flex:none;margin:2px 1px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pill .mark{width:20px;height:22px;display:grid;place-items:center;font:700 16px var(--b);color:var(--teal);flex:none}
+.pill .mark.pop{animation:pop calc(.28s*var(--k)) var(--over22) both}
+@keyframes pop{from{transform:scale(.3)}to{transform:scale(1)}}
+.pill .lbl{margin-left:10px;font-size:13.5px;color:#fff;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis}
+.pill .lbl.mute{color:#9a9596}
+.pill canvas.tick{height:24px;margin-left:10px;flex:none;width:0;transition:width calc(.34s*var(--k)) var(--decel)}
+.hide{display:none!important}
+
+/* plavajoc mikrofon */
+.fab{position:absolute;width:48px;height:48px;border-radius:50%;background:rgba(10,9,9,.95);border:1.3px solid rgba(70,190,197,.6);display:grid;place-items:center;opacity:0;transform:scale(.6);transition:background .2s,border-color .2s}
+.fab svg{width:22px;height:22px;stroke:var(--teal);fill:var(--teal);transition:all .2s}
+.fab.in{opacity:1;transform:scale(1);transition:opacity calc(.22s*var(--k)),transform calc(.22s*var(--k)) var(--over16),background .2s,border-color .2s}
+.fab.press{transform:scale(.9);transition:transform calc(.09s*var(--k))}
+.fab.act{background:var(--teal);border-color:var(--teal)}
+.fab.act svg{stroke:#0b2b2d;fill:#0b2b2d}
+.fab.gone{opacity:0;transform:scale(.6);transition:none}
+.tap{position:absolute;width:44px;height:44px;border-radius:50%;border:2px solid #fff;opacity:0;pointer-events:none}
+.tap.go{animation:tap calc(.5s*var(--k)) ease-out}
+@keyframes tap{0%{opacity:.7;transform:scale(.4)}100%{opacity:0;transform:scale(1.3)}}
+
+/* kartice */
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.card.wide{grid-column:1/-1}
+.card .hd{display:flex;align-items:center;gap:10px}
+.card .hd .btn{margin-left:auto}
+.card .no{font:400 11px var(--h);color:var(--teal);letter-spacing:.1em}
+.stage{position:relative;height:130px;border-radius:14px;background:#0b0a0a;border:1px solid #221f20;display:grid;place-items:center;overflow:hidden}
+.stage.tall{height:170px}
+.card p{margin:0;color:#cfc9ca;font-size:14.5px}
+.spec{display:flex;flex-wrap:wrap;gap:6px}
+.spec span{font-size:12px;color:var(--mut);background:#221e1f;border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.spec span b{color:var(--teal);font-weight:600}
+.note{border:1px solid var(--line2);border-left:3px solid var(--amber);background:var(--panel);border-radius:12px;padding:16px 18px;color:#d9d4d5}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;justify-items:center;gap:30px}
+  .hero>div:first-child{justify-self:stretch}
+  .grid{grid-template-columns:1fr}
+  .wrap{padding:28px 16px 70px}
+  .top .in{padding:10px 16px}
+  .speed{margin-left:0;width:100%;justify-content:space-between}
+  .steps li small{display:none}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <div class="brand"><img src="data:image/png;base64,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" alt="foqs."><span>diktat · animacije v0.3</span></div>
+  <div class="speed">Hitrost predvajanja
+    <div class="seg" id="seg"><button data-s="1" class="on">1x</button><button data-s="0.5">0,5x</button><button data-s="0.25">0,25x</button></div>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Predogled</div>
+      <h1>Vse animacije, ki jih ima aplikacija v verziji 0.3</h1>
+      <p class="lead">Čase in krivulje sem prenesel iz kode aplikacije, zato je gibanje <b>zelo blizu</b> tistemu na telefonu. Preklopi na <span class="t">0,25x</span>, če hočeš videti podrobnosti.</p>
+      <ol class="steps" id="steps">
+        <li><i>01</i>Tipkovnica se odpre, mikrofon se pojavi nad poljem za tekst<small>220 ms</small></li>
+        <li><i>02</i>Tap ali 2x stranski gumb, kapsula pride<small>300 ms</small></li>
+        <li><i>03</i>Prva beseda, kapsula se razširi<small>340 ms</small></li>
+        <li><i>04</i>Besede priplujejo in vrstica drsi<small>440 ms na besedo</small></li>
+        <li><i>05</i>Ustaviš, kapsula vpisuje<small>pod 1 s</small></li>
+        <li><i>06</i>Kljukica, tekst je v polju<small>280 ms</small></li>
+        <li><i>07</i>Kapsula odide, tipkovnica se zapre, mikrofon izgine<small>190 ms</small></li>
+      </ol>
+      <div style="margin-top:18px"><button class="btn p" id="replay">Predvajaj znova</button></div>
+    </div>
+    <div class="phone">
+      <i class="side" id="side"></i>
+      <div class="scr">
+        <i class="cam"></i>
+        <div class="sb"></div>
+        <div class="chead"><div class="av">Ž</div>Žiga</div>
+        <div class="msgs"><div class="bub">Kako je šel november pri KAI?</div><div class="bub">Rabim številke do jutri.</div></div>
+        <div class="inp" id="inp"><span class="plh">Sporočilo</span></div>
+        <div class="kb" id="kb"><div><i><s></s><s></s><s></s><s></s><s></s><s></s><s></s><s></s><s></s><s></s></i><i><s></s><s></s><s></s><s></s><s></s><s></s><s></s><s></s><s></s></i><i><s></s><s></s><s></s><s></s><s></s><s></s><s></s></i><i><s></s><s class="w"></s><s></s></i></div></div>
+        <div class="ovl">
+          <div class="pillhost" id="heroPill"></div>
+          <div class="fab" id="heroFab" style="right:8px;bottom:222px"><svg viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="12" rx="3.5" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+          <div class="tap" id="heroTap" style="right:10px;bottom:224px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="eyebrow">Posamezno</div>
+    <h2>Vsaka animacija posebej</h2>
+    <p class="lead" style="margin-bottom:22px">Klikni <b>Predvajaj</b> pri kartici. Številke pod vsako so iz kode.</p>
+    <div class="grid">
+
+      <div class="card wide">
+        <div class="hd"><span class="no">A</span><h3>Izpis besed</h3><button class="btn" data-run="ticker">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pA"></div></div>
+        <p>Vsaka beseda <b>pripluje od spodaj</b> in se iz modre prelije v belo. Besede, ki jih Soniox še popravlja, so rahlo zatemnjene in <b>posvetlijo</b>, ko so dokončne. Vrstica drsi v levo brez skokov, levi rob mehko izgine.</p>
+        <div class="legend"><span><i style="background:#46BEC5"></i>nova beseda</span><span><i style="background:#8f8a8b"></i>še se popravlja</span><span><i style="background:#fff"></i>dokončna</span></div>
+        <div class="spec"><span>vstop <b>440 ms</b></span><span>dvig <b>8 dp</b></span><span>posvetlitev <b>320 ms</b></span><span>rob <b>26 dp</b></span><span>drsenje vezano na čas, enako na <b>60 in 120 Hz</b></span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">B</span><h3>Kapsula pride in odide</h3><button class="btn" data-run="inout">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pB"></div></div>
+        <p>Pade z vrha z rahlim odbojem. Odide hitreje, kot je prišla, da ne zadržuje.</p>
+        <div class="spec"><span>pride <b>300 ms</b>, odboj</span><span>odide <b>190 ms</b></span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">C</span><h3>Valovi glasu</h3><button class="btn" data-run="wave">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pC"></div></div>
+        <p>Stolpci sledijo glasnosti mikrofona. Tu je glas simuliran: govor, premor, govor.</p>
+        <div class="spec"><span>osvežitev <b>60 ms</b></span><span><b>7</b> stolpcev</span><span>mehko sledenje</span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">D</span><h3>Kapsula se razširi</h3><button class="btn" data-run="expand">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pD"></div></div>
+        <p>Dokler ni besed, piše "Poslušam". Ob prvi besedi se razširi in naredi prostor za izpis.</p>
+        <div class="spec"><span>širjenje <b>340 ms</b></span><span>hiter začetek, mehak konec</span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">E</span><h3>Vpisujem in kljukica</h3><button class="btn" data-run="done">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pE"></div></div>
+        <p>Krogec med čakanjem na zadnje besede, potem kljukica poskoči. Zraven dvojna vibracija.</p>
+        <div class="spec"><span>kljukica <b>280 ms</b>, močan odboj</span><span>ostane <b>1,2 s</b></span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">F</span><h3>Kopirano in napaka</h3><button class="btn" data-run="err">Predvajaj</button></div>
+        <div class="stage"><div class="pillhost" id="pF"></div></div>
+        <p>Če vpis ne uspe, piše "Kopirano, prilepi". Pri napaki je rob rdeč in pove razlog.</p>
+        <div class="spec"><span>kopirano ostane <b>2,6 s</b></span><span>napaka <b>3,2 s</b></span></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><span class="no">G</span><h3>Plavajoč mikrofon</h3><button class="btn" data-run="fab">Predvajaj</button></div>
+        <div class="stage" id="sG"><div class="fab" id="fabG" style="position:relative"><svg viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="12" rx="3.5" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg></div></div>
+        <p>Pojavi se z odbojem, ob pritisku se stisne, med snemanjem je poln. Z zaprtjem tipkovnice izgine takoj.</p>
+        <div class="spec"><span>pojavi se <b>220 ms</b></span><span>pritisk <b>90 ms</b></span><span>spust <b>160 ms</b></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="note"><b>Kaj se bo na telefonu razlikovalo.</b> Pisava bo Samsungova, ne ta s strani. Odboji so v brskalniku približek Androidovih krivulj, časi pa so isti. Tipkovnica in polje za sporočilo sta tu samo narisana, v resnici sta Samsungova. Če ti pri kateri animaciji kaj ne sede, mi povej črko kartice in kaj bi spremenil.</div>
+  </section>
+</main>
+
+<script>
+(function(){
+var SP=1, $=function(s,r){return (r||document).querySelector(s)};
+function vnow(){return performance.now()*SP}
+function wait(ms){return new Promise(function(r){setTimeout(r,ms/SP)})}
+var TEXT='ROAS je bil ta mesec 4,2, jutri ti pošljem report za KAI in pogledam še search terme za prejšnji teden.';
+
+/* ---------- kapsula: prenos Overlay.kt + Ticker.kt ---------- */
+function Pill(host){
+  var el=document.createElement('div');el.className='pill';
+  el.innerHTML='<canvas class="wave"></canvas><div class="spin hide"></div><div class="mark hide"></div><div class="lbl"></div><canvas class="tick hide"></canvas>';
+  host.appendChild(el);
+  var self=this,wave=$('.wave',el),spin=$('.spin',el),mark=$('.mark',el),lbl=$('.lbl',el),tick=$('.tick',el);
+  var dpr=Math.max(1,window.devicePixelRatio||1);
+  // valovi
+  var bars=[0,0,0,0,0,0,0],shown=[0,0,0,0,0,0,0],level=0,waveT=null;
+  wave.width=34*dpr;wave.height=22*dpr;var wc=wave.getContext('2d');
+  function drawWave(){wc.setTransform(dpr,0,0,dpr,0,0);wc.clearRect(0,0,34,22);wc.fillStyle='#46BEC5';var n=7,bw=34/(n*2-1);
+    for(var i=0;i<n;i++){shown[i]+=(bars[i]-shown[i])*.55;var edge=(i===0||i===n-1)?.6:1,bh=Math.max(bw,22*(.18+.82*shown[i])*edge),x=i*bw*2;
+      rr(wc,x,(22-bh)/2,bw,bh,bw/2);wc.fill();}}
+  function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+  function waveLoop(){clearInterval(waveT);waveT=setInterval(function(){bars.shift();bars.push(level);drawWave()},60/Math.max(SP,.25)*SP)}
+  this.setLevel=function(v){level=v};
+  // izpis besed
+  var words=[],scroll=0,lastFrame=0,TW=232,raf=0,tc=tick.getContext('2d');
+  tick.height=24*dpr;tick.width=TW*dpr;
+  var FONT='500 15px "Hanken Grotesk",system-ui,sans-serif';
+  function measure(t){tc.setTransform(dpr,0,0,dpr,0,0);tc.font=FONT;return tc.measureText(t).width}
+  this.setText=function(full,finalLen){var now=vnow(),n=full.length,i=0,idx=0;
+    while(i<n){while(i<n&&/\s/.test(full[i]))i++;if(i>=n)break;var s=i;while(i<n&&!/\s/.test(full[i]))i++;var t=full.substring(s,i),fin=i<=finalLen;
+      if(idx<words.length){var w=words[idx];if(w.text!==t){var grow=t.indexOf(w.text)===0||w.text.indexOf(t)===0;w.text=t;w.width=measure(t);if(!grow){w.born=now;w.isFinal=false;w.finalAt=0}}
+        if(fin&&!w.isFinal){w.isFinal=true;w.finalAt=now}}
+      else{var nw={text:t,width:measure(t),born:now,isFinal:fin,finalAt:fin?now:0};words.push(nw)}
+      idx++}
+    words.length=idx;kick()};
+  function kick(){if(!raf)raf=requestAnimationFrame(frame)}
+  function frame(){raf=0;var now=vnow(),vw=TW,vh=24,c=tc;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,vw,vh);if(!words.length)return;
+    c.font=FONT;c.textBaseline='middle';var space=c.measureText(' ').width,total=0;for(var k=0;k<words.length;k++)total+=words[k].width+space;total-=space;
+    var target=Math.max(0,total-vw),dt=lastFrame?Math.min(48,Math.max(1,now-lastFrame)):16;lastFrame=now;
+    scroll+=(target-scroll)*(1-Math.exp(-dt/120));if(Math.abs(target-scroll)<.4)scroll=target;var anim=scroll!==target,x=-scroll;
+    for(k=0;k<words.length;k++){var w=words[k];if(x+w.width>0&&x<vw){var t=Math.min(1,Math.max(0,(now-w.born)/440)),inv=1-t,e=1-inv*inv*inv;if(t<1)anim=true;
+        var ft=0;if(w.isFinal){ft=Math.min(1,Math.max(0,(now-w.finalAt)/320));if(ft<1)anim=true}
+        var br=.58+.42*ft,r=Math.round(0x46+(0xFF-0x46)*e),g=Math.round(0xBE+(0xFF-0xBE)*e),b=Math.round(0xC5+(0xFF-0xC5)*e);
+        c.fillStyle='rgba('+r+','+g+','+b+','+(e*br)+')';c.fillText(w.text,x,vh/2+1+(1-e)*8)}
+      x+=w.width+space}
+    if(scroll>.5){c.globalCompositeOperation='destination-in';var gr=c.createLinearGradient(0,0,26,0);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,1)');
+      c.fillStyle=gr;c.fillRect(0,0,26,vh);c.fillStyle='#000';c.fillRect(26,0,vw-26,vh);c.globalCompositeOperation='source-over'}
+    if(anim)kick()}
+  function showLabel(txt,mute){tick.classList.add('hide');tick.style.width='0px';lbl.classList.remove('hide');lbl.textContent=txt;lbl.classList.toggle('mute',!!mute)}
+  function showTicker(){if(!tick.classList.contains('hide'))return;lbl.classList.add('hide');tick.classList.remove('hide');tick.style.transition='none';tick.style.width='70px';tick.offsetWidth;tick.style.transition='';tick.style.width=TW+'px'}
+  this.show=function(){el.classList.remove('out');el.offsetWidth;el.classList.add('in')};
+  this.hide=function(){el.classList.remove('in');el.classList.add('out')};
+  this.reset=function(){clearInterval(waveT);el.className='pill';words=[];scroll=0;lastFrame=0;bars=[0,0,0,0,0,0,0];shown=[0,0,0,0,0,0,0];level=0;tc.setTransform(dpr,0,0,dpr,0,0);tc.clearRect(0,0,TW,24);
+    wave.classList.remove('hide');spin.classList.add('hide');mark.classList.add('hide');showLabel('Poslušam',true);drawWave()};
+  this.listen=function(){el.classList.remove('ok','err');el.classList.add('rec');wave.classList.remove('hide');spin.classList.add('hide');mark.classList.add('hide');showLabel('Poslušam',true);waveLoop()};
+  this.feed=function(full,fl){if(full.trim()){showTicker();self.setText(full,fl)}};
+  this.finishing=function(){clearInterval(waveT);el.classList.remove('rec');wave.classList.add('hide');spin.classList.remove('hide');mark.classList.add('hide');showLabel('Vpisujem')};
+  this.result=function(kind,msg){clearInterval(waveT);el.classList.remove('rec');wave.classList.add('hide');spin.classList.add('hide');mark.classList.remove('hide','pop');
+    if(kind==='err'){mark.textContent='!';mark.style.color='#f07a7a';el.classList.add('err');showLabel(msg||'Napaka')}
+    else{mark.textContent='✓';mark.style.color='#46BEC5';el.classList.add('ok');showLabel(kind==='ok'?'Vpisano':'Kopirano, prilepi');mark.offsetWidth;mark.classList.add('pop')}};
+  this.reset();
+}
+
+/* simuliran tok besed, kot ga posilja Soniox: besede pridejo nedokoncne, dokoncne postanejo z zamikom */
+function stream(pill,text,token,stepMs){
+  var ws=text.split(' '),i=0;
+  return new Promise(function(res){(function next(){
+    if(token.cancel)return res();
+    if(i>=ws.length){pill.feed(text,text.length);return res()}
+    i++;var shownTxt=ws.slice(0,i).join(' '),finalWords=Math.max(0,i-3),fl=finalWords?ws.slice(0,finalWords).join(' ').length:0;
+    pill.setLevel(.35+Math.random()*.6);pill.feed(shownTxt,fl);
+    setTimeout(next,(stepMs||250)*(.7+Math.random()*.7)/SP)})()});
+}
+function talk(pill,ms,token){var end=performance.now()+ms/SP;(function t(){if(token.cancel||performance.now()>end){pill.setLevel(0);return}pill.setLevel(.25+Math.random()*.7);setTimeout(t,90/SP)})()}
+
+/* ---------- posamezne kartice ---------- */
+var P={},TK={};
+['A','B','C','D','E','F'].forEach(function(k){P[k]=new Pill($('#p'+k))});
+function fresh(k){if(TK[k])TK[k].cancel=true;TK[k]={cancel:false};P[k].reset();return TK[k]}
+var RUN={
+ ticker:async function(){var t=fresh('A'),p=P.A;p.show();p.listen();await wait(500);if(t.cancel)return;await stream(p,TEXT,t,250);if(t.cancel)return;p.setLevel(0);await wait(1400);if(t.cancel)return;p.finishing();await wait(600);if(t.cancel)return;p.result('ok');await wait(1200);if(t.cancel)return;p.hide()},
+ inout:async function(){var t=fresh('B'),p=P.B;await wait(150);p.show();p.listen();talk(p,1400,t);await wait(1500);if(t.cancel)return;p.hide();await wait(700);if(t.cancel)return;p.reset();p.show();p.listen();talk(p,1300,t);await wait(1400);if(t.cancel)return;p.hide()},
+ wave:async function(){var t=fresh('C'),p=P.C;p.show();p.listen();talk(p,1800,t);await wait(2400);if(t.cancel)return;talk(p,2200,t);await wait(2800);if(t.cancel)return;p.hide()},
+ expand:async function(){var t=fresh('D'),p=P.D;p.show();p.listen();talk(p,4000,t);await wait(1100);if(t.cancel)return;await stream(p,'Jutri ti pošljem report za KAI.',t,260);await wait(1300);if(t.cancel)return;p.hide()},
+ done:async function(){var t=fresh('E'),p=P.E;p.show();p.listen();talk(p,700,t);await wait(800);if(t.cancel)return;p.finishing();await wait(900);if(t.cancel)return;p.result('ok');await wait(1200);if(t.cancel)return;p.hide()},
+ err:async function(){var t=fresh('F'),p=P.F;p.show();p.finishing();await wait(600);if(t.cancel)return;p.result('copy');await wait(2000);if(t.cancel)return;p.hide();await wait(500);if(t.cancel)return;p.reset();p.show();p.result('err','Ni povezave s Sonioxom');await wait(2400);if(t.cancel)return;p.hide()},
+ fab:async function(){var f=$('#fabG');f.className='fab gone';f.offsetWidth;await wait(250);f.className='fab in';await wait(900);f.classList.add('press');await wait(130);f.classList.remove('press');f.classList.add('act');await wait(1500);f.classList.add('press');await wait(130);f.classList.remove('press','act');await wait(1000);f.className='fab gone'}
+};
+document.addEventListener('click',function(e){var b=e.target.closest('[data-run]');if(b)RUN[b.dataset.run]()});
+
+/* ---------- celoten potek na telefonu ---------- */
+var hero=new Pill($('#heroPill')),ht={cancel:false},steps=[].slice.call(document.querySelectorAll('#steps li'));
+function step(i){steps.forEach(function(s,j){s.classList.toggle('on',j===i)})}
+function tapAt(){var t=$('#heroTap');t.classList.remove('go');t.offsetWidth;t.classList.add('go')}
+async function flow(){
+  ht.cancel=true;var t=ht={cancel:false},kb=$('#kb'),fab=$('#heroFab'),inp=$('#inp');
+  hero.reset();kb.classList.remove('up');fab.className='fab gone';inp.className='inp';inp.innerHTML='<span class="plh">Sporočilo</span>';step(-1);
+  await wait(700);if(t.cancel)return;
+  step(0);kb.classList.add('up');inp.innerHTML='<span class="plh">Sporočilo</span><span class="car"></span>';await wait(260);if(t.cancel)return;fab.className='fab in';
+  await wait(1300);if(t.cancel)return;
+  step(1);tapAt();fab.classList.add('press');await wait(130);if(t.cancel)return;fab.classList.remove('press');fab.classList.add('act');hero.show();hero.listen();talk(hero,900,t);
+  await wait(1000);if(t.cancel)return;
+  step(2);var s=stream(hero,TEXT,t,250);await wait(900);if(t.cancel)return;step(3);await s;if(t.cancel)return;hero.setLevel(0);
+  await wait(900);if(t.cancel)return;
+  step(4);tapAt();fab.classList.add('press');await wait(130);if(t.cancel)return;fab.classList.remove('press','act');hero.finishing();
+  await wait(750);if(t.cancel)return;
+  step(5);hero.result('ok');inp.classList.add('glow');inp.innerHTML='<span>'+TEXT+'</span><span class="car"></span>';
+  await wait(1250);if(t.cancel)return;
+  step(6);hero.hide();await wait(600);if(t.cancel)return;inp.classList.remove('glow');await wait(900);if(t.cancel)return;kb.classList.remove('up');fab.className='fab gone';
+  await wait(2600);if(t.cancel)return;flow();
+}
+$('#replay').addEventListener('click',flow);
+$('#seg').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;SP=parseFloat(b.dataset.s);[].forEach.call(this.children,function(x){x.classList.toggle('on',x===b)});document.documentElement.style.setProperty('--k',1/SP);flow()});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(flow);else flow();
+setTimeout(function(){RUN.ticker()},1200);
+})();
+</script>
+</body>
+</html>

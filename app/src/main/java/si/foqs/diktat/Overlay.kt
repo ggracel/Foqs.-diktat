@@ -1,5 +1,6 @@
 package si.foqs.diktat
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -42,12 +44,15 @@ class Overlay(private val svc: DiktatA11yService) {
     private var spinner: ProgressBar? = null
     private var check: TextView? = null
     private var label: TextView? = null
+    private var ticker: TickerView? = null
+    private var tickerAnim: ValueAnimator? = null
     private var pillBg: GradientDrawable? = null
     private var shownState: Dictation.State = Dictation.State.IDLE
 
     // plavajoc mikrofon
     private var bubble: BubbleView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
+    private var kbTop = -1
 
     private val onChange: () -> Unit = { render() }
 
@@ -86,6 +91,7 @@ class Overlay(private val svc: DiktatA11yService) {
 
     private fun render() {
         val s = Dictation.state
+        refreshBubble()
         bubble?.setActive(s == Dictation.State.LISTENING)
 
         if (s == Dictation.State.IDLE) {
@@ -102,9 +108,16 @@ class Overlay(private val svc: DiktatA11yService) {
                 wave?.visibility = View.VISIBLE
                 spinner?.visibility = View.GONE
                 check?.visibility = View.GONE
-                val p = Dictation.preview
-                label?.text = if (p.isEmpty()) "Poslušam" else p
-                label?.setTextColor(if (p.isEmpty()) 0xFF9A9596.toInt() else Color.WHITE)
+                if (stateChanged) ticker?.reset()
+                val live = Dictation.liveText
+                if (live.isBlank()) {
+                    showLabel()
+                    label?.text = "Poslušam"
+                    label?.setTextColor(0xFF9A9596.toInt())
+                } else {
+                    showTicker()
+                    ticker?.setText(live, Dictation.liveFinal)
+                }
                 pillBg?.setStroke(dp(1.2f), 0x9946BEC5.toInt())
                 if (stateChanged) {
                     main.removeCallbacks(hideRunnable)
@@ -116,6 +129,7 @@ class Overlay(private val svc: DiktatA11yService) {
                 wave?.visibility = View.GONE
                 spinner?.visibility = View.VISIBLE
                 check?.visibility = View.GONE
+                showLabel()
                 label?.text = "Vpisujem"
                 label?.setTextColor(Color.WHITE)
                 pillBg?.setStroke(dp(1f), 0xFF2F3B3C.toInt())
@@ -126,6 +140,7 @@ class Overlay(private val svc: DiktatA11yService) {
                 check?.visibility = View.VISIBLE
                 check?.text = "✓"
                 check?.setTextColor(TEAL)
+                showLabel()
                 label?.text = if (s == Dictation.State.DONE) "Vpisano" else "Kopirano, prilepi"
                 label?.setTextColor(Color.WHITE)
                 pillBg?.setStroke(dp(1.2f), TEAL)
@@ -141,6 +156,7 @@ class Overlay(private val svc: DiktatA11yService) {
                 check?.visibility = View.VISIBLE
                 check?.text = "!"
                 check?.setTextColor(0xFFF07A7A.toInt())
+                showLabel()
                 label?.text = Dictation.message.ifEmpty { "Napaka" }
                 label?.setTextColor(Color.WHITE)
                 pillBg?.setStroke(dp(1.2f), 0xFFF07A7A.toInt())
@@ -150,6 +166,36 @@ class Overlay(private val svc: DiktatA11yService) {
                 }
             }
             else -> {}
+        }
+    }
+
+    private fun showLabel() {
+        tickerAnim?.cancel()
+        tickerAnim = null
+        val tk = ticker
+        if (tk != null && tk.visibility != View.GONE) {
+            tk.visibility = View.GONE
+            tk.layoutParams.width = 0
+        }
+        label?.visibility = View.VISIBLE
+    }
+
+    /** Ko pride prva beseda, se kapsula gladko razsiri in naredi prostor za izpis. */
+    private fun showTicker() {
+        val tk = ticker ?: return
+        if (tk.visibility == View.VISIBLE) return
+        label?.visibility = View.GONE
+        tk.visibility = View.VISIBLE
+        val full = dp(232f)
+        tickerAnim?.cancel()
+        tickerAnim = ValueAnimator.ofInt(dp(70f), full).apply {
+            duration = 340
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener {
+                tk.layoutParams.width = it.animatedValue as Int
+                tk.requestLayout()
+            }
+            start()
         }
     }
 
@@ -217,6 +263,13 @@ class Overlay(private val svc: DiktatA11yService) {
         row.addView(tv, tlp)
         label = tv
 
+        val tk = TickerView(ctx)
+        tk.visibility = View.GONE
+        val klp = LinearLayout.LayoutParams(0, dp(24f))
+        klp.marginStart = dp(10f)
+        row.addView(tk, klp)
+        ticker = tk
+
         // Tap na kapsulo med snemanjem ustavi in vpise.
         row.setOnClickListener {
             if (Dictation.state == Dictation.State.LISTENING) Dictation.toggle(svc)
@@ -270,6 +323,9 @@ class Overlay(private val svc: DiktatA11yService) {
         spinner = null
         check = null
         label = null
+        ticker = null
+        tickerAnim?.cancel()
+        tickerAnim = null
         pillBg = null
         main.removeCallbacks(tick)
         val remove = Runnable {
@@ -285,8 +341,40 @@ class Overlay(private val svc: DiktatA11yService) {
 
     // ------------------------------------------------------------- plavajoc mikrofon
 
+    /** Klice storitev, ko se tipkovnica odpre ali zapre. top = -1: zaprta. */
+    fun setKeyboard(top: Int) {
+        kbTop = top
+        refreshBubble()
+    }
+
     fun refreshBubble() {
-        if (Prefs.bubble(svc)) addBubble() else removeBubble()
+        val onlyKb = Prefs.bubbleKb(svc)
+        val want = Prefs.bubble(svc) &&
+            (!onlyKb || kbTop >= 0 || Dictation.state == Dictation.State.LISTENING)
+        if (!want) {
+            removeBubble()
+            return
+        }
+        addBubble()
+        placeAboveKeyboard()
+    }
+
+    /** Dokler mikrofona nisi sam prestavil, sedi desno nad vrstico za vnos. */
+    private fun placeAboveKeyboard() {
+        val b = bubble ?: return
+        val lp = bubbleLp ?: return
+        if (!Prefs.bubbleKb(svc) || Prefs.bubbleX(svc) >= 0) return
+        val dm = svc.resources.displayMetrics
+        // Nekatere tipkovnice javijo okno cez cel zaslon. Takrat roba ne poznamo.
+        if (kbTop < dm.heightPixels / 4) return
+        val size = dp(48f)
+        val x = dm.widthPixels - size - dp(8f)
+        // 72 dp nad tipkovnico: nad vrstico za vnos, da ne prekrije gumba Poslji.
+        val y = (kbTop - size - dp(72f)).coerceAtLeast(0)
+        if (lp.x == x && lp.y == y) return
+        lp.x = x
+        lp.y = y
+        try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -372,6 +460,11 @@ class Overlay(private val svc: DiktatA11yService) {
         bubble = b
         bubbleLp = lp
         b.setActive(Dictation.state == Dictation.State.LISTENING)
+        b.alpha = 0f
+        b.scaleX = 0.6f
+        b.scaleY = 0.6f
+        b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
+            .setInterpolator(OvershootInterpolator(1.6f)).start()
     }
 
     private fun removeBubble() {

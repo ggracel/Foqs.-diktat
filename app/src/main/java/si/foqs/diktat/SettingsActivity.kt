@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -41,6 +43,10 @@ class SettingsActivity : Activity() {
     private lateinit var regionBtn: Button
     private lateinit var testBtn: Button
     private lateinit var statusLine: TextView
+    private lateinit var updLine: TextView
+    private lateinit var updBtn: Button
+
+    private val onUpdate: () -> Unit = { renderUpdate() }
 
     private val onChange: () -> Unit = { renderState() }
 
@@ -123,6 +129,10 @@ class SettingsActivity : Activity() {
             Prefs.setBubble(this, it)
             DiktatA11yService.instance?.refreshBubble()
         }, gap(8f))
+        col.addView(toggle("Mikrofon samo ob tipkovnici", "Plavajoč mikrofon se pokaže, ko se odpre tipkovnica, in izgine z njo.", Prefs.bubbleKb(this)) {
+            Prefs.setBubbleKb(this, it)
+            DiktatA11yService.instance?.refreshBubble()
+        }, gap(8f))
         col.addView(toggle("Vpisuj sproti", "Besede se vpisujejo med govorom. Izklopljeno: vse naenkrat na koncu.", Prefs.live(this)) {
             Prefs.setLive(this, it)
         }, gap(8f))
@@ -157,6 +167,30 @@ class SettingsActivity : Activity() {
         statusLine = txt("", 13f, mut, false)
         col.addView(statusLine, gap(8f))
 
+        // --- 5. posodobitve
+        col.addView(section("5 · Posodobitve"), gap(28f))
+        updBtn = button("Preveri posodobitve", false) {
+            if (!packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(
+                    this, "Vklopi Dovoli iz tega vira, pojdi nazaj in tapni še enkrat", Toast.LENGTH_LONG
+                ).show()
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            } else {
+                Updater.check(this, true)
+            }
+        }
+        col.addView(updBtn, gap(8f))
+        updLine = txt("", 13f, mut, false)
+        col.addView(updLine, gap(8f))
+
         col.addView(section("Stranski gumb"), gap(28f))
         col.addView(
             txt(
@@ -172,11 +206,19 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Dictation.addListener(onChange)
+        Updater.addListener(onUpdate)
         refresh()
+        renderUpdate()
+        // Tiho pogleda, ali je kaj novega, najvec enkrat na 10 minut.
+        val since = SystemClock.elapsedRealtime() - Updater.lastCheck
+        if (!Updater.busy && (Updater.lastCheck == 0L || since > 10 * 60 * 1000L)) {
+            Updater.check(this, false)
+        }
     }
 
     override fun onPause() {
         Dictation.removeListener(onChange)
+        Updater.removeListener(onUpdate)
         super.onPause()
     }
 
@@ -234,6 +276,12 @@ class SettingsActivity : Activity() {
                 testBtn.text = "Začni diktirati"
             }
         }
+    }
+
+    private fun renderUpdate() {
+        updLine.text = Updater.text
+        updBtn.isEnabled = !Updater.busy
+        updBtn.alpha = if (Updater.busy) 0.5f else 1f
     }
 
     private fun mark(row: TextView, name: String, ok: Boolean) {

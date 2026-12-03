@@ -26,6 +26,10 @@ object Prefs {
     fun bubble(c: Context): Boolean = sp(c).getBoolean("bubble", true)
     fun setBubble(c: Context, v: Boolean) = sp(c).edit().putBoolean("bubble", v).apply()
 
+    /** Mikrofon se pokaze samo, ko je odprta tipkovnica. */
+    fun bubbleKb(c: Context): Boolean = sp(c).getBoolean("bubbleKb", true)
+    fun setBubbleKb(c: Context, v: Boolean) = sp(c).edit().putBoolean("bubbleKb", v).apply()
+
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 
@@ -42,6 +46,9 @@ object Dictation {
     @Volatile var state: State = State.IDLE
     @Volatile var level: Float = 0f
     @Volatile var preview: String = ""
+    /** Celoten prepis v zivo in koliko znakov od zacetka je ze dokoncnih. */
+    @Volatile var liveText: String = ""
+    @Volatile var liveFinal: Int = 0
     @Volatile var message: String = ""
 
     private val main = Handler(Looper.getMainLooper())

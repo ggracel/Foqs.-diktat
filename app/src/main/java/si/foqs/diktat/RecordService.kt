@@ -143,6 +143,8 @@ class RecordService : Service() {
         delivered = false
         recording = true
         Dictation.preview = ""
+        Dictation.liveText = ""
+        Dictation.liveFinal = 0
         Dictation.level = 0f
         Dictation.set(Dictation.State.LISTENING)
         Dictation.buzz(this, false)
@@ -299,7 +301,10 @@ class RecordService : Service() {
                         if (t.optBoolean("is_final", false)) finalText.append(tx) else np.append(tx)
                     }
                     partial = np.toString()
-                    Dictation.preview = (finalText.toString() + partial).trim().takeLast(110)
+                    val ft = finalText.toString()
+                    Dictation.liveFinal = ft.length
+                    Dictation.liveText = ft + partial
+                    Dictation.preview = (ft + partial).trim().takeLast(110)
                 }
                 Dictation.notifyUi()
                 if (Prefs.live(this@RecordService)) {

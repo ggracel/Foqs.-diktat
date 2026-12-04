@@ -1,12 +1,14 @@
 package si.foqs.diktat
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -55,33 +57,46 @@ class DiktatA11yService : AccessibilityService() {
         instance = this
         overlay = Overlay(this).also {
             it.attach()
-            it.setKeyboard(keyboardTop())
+            it.setKeyboard(keyboardTop(true))
         }
         // Storitev se je ravno zagnala (tudi po posodobitvi): tipkovnica je lahko ze odprta.
         watchKeyboard()
         Account.prefetch(this)
     }
 
-    // Zaznavanje tipkovnice. Okno tipkovnice se v seznamu oken pojavi z zamikom (na Samsungu tudi
-    // nekaj desetink sekunde po dogodku), en sam pogled ga zato lahko zgresi in mikrofon se ne pokaze.
-    // Zato po vsakem dogodku gledamo veckrat zapored: vsakih 200 ms, se 2,4 sekunde po zadnjem dogodku.
+    // Zaznavanje tipkovnice. Trije varovalni sloji, ker en sam ni bil dovolj zanesljiv:
+    // 1. Android 13+: sistem nam sam pove, da je kurzor v polju za tekst (DiktatInput). Dokler je,
+    //    gledamo za tipkovnico ves cas, ne samo nekaj sekund po dogodku.
+    // 2. Pred vsakim pogledom pocistimo predpomnilnik oken. Seznam oken, ki ga vrne sistem, je lahko
+    //    zastarel (znana tekma v Androidu): brez ciscenja bi ponovni pogledi brali isti stari seznam
+    //    in tipkovnice ne bi videli, ceprav je odprta.
+    // 3. Dogodki o oknih in tapih kot prej sprozijo hiter niz pogledov (vsakih 200 ms, 2,4 s).
+    @Volatile private var inputActive = false
+    private var kbSeen = false
     private var burstUntil = 0L
     private var polling = false
     private var misses = 0
     private val poll = object : Runnable {
         override fun run() {
-            val top = keyboardTop()
+            val top = keyboardTop(true)
             if (top >= 0) {
                 misses = 0
+                kbSeen = true
                 overlay?.setKeyboard(top)
             } else {
                 // Skrijemo sele po dveh zaporednih pogledih brez tipkovnice, da mikrofon ne utripa,
                 // ko se okna med odpiranjem za hip preuredijo.
                 misses++
-                if (misses >= 2) overlay?.setKeyboard(-1)
+                if (misses >= 2) {
+                    kbSeen = false
+                    overlay?.setKeyboard(-1)
+                }
             }
-            if (SystemClock.uptimeMillis() < burstUntil || misses == 1) {
-                main.postDelayed(this, 200)
+            val burst = SystemClock.uptimeMillis() < burstUntil || misses == 1
+            if (burst || inputActive || kbSeen) {
+                // Hitro med nizom, zmerno, ko je tipkovnica odprta (da ujamemo zaprtje),
+                // pocasneje, ko je kurzor v polju, tipkovnice pa se ni.
+                main.postDelayed(this, if (burst) 200L else if (kbSeen) 350L else 600L)
             } else {
                 polling = false
             }
@@ -89,10 +104,25 @@ class DiktatA11yService : AccessibilityService() {
     }
 
     private fun watchKeyboard() {
-        burstUntil = SystemClock.uptimeMillis() + 2400L
+        val now = SystemClock.uptimeMillis()
+        val wasBurst = now < burstUntil
+        burstUntil = now + 2400L
         if (!polling) {
             polling = true
             main.postDelayed(poll, 90)
+        } else if (!wasBurst) {
+            // Tece pocasno gledanje: prestavimo ga na takoj. Med hitrim nizom urnika ne diramo,
+            // sicer bi ga aplikacije, ki posiljajo dogodke brez prestanka, kar naprej odlagale.
+            main.removeCallbacks(poll)
+            main.postDelayed(poll, 90)
+        }
+    }
+
+    /** Android 13+: sistem poklice to enkrat in nam potem javlja zacetek in konec vnosa. */
+    override fun onCreateInputMethod(): InputMethod = DiktatInput(this) { on ->
+        main.post {
+            inputActive = on
+            watchKeyboard()
         }
     }
 
@@ -110,12 +140,18 @@ class DiktatA11yService : AccessibilityService() {
     }
 
     /** Zgornji rob tipkovnice v pikslih. -1 pomeni, da tipkovnica ni odprta. */
-    fun keyboardTop(): Int {
+    fun keyboardTop(fresh: Boolean = false): Int {
+        if (fresh && Build.VERSION.SDK_INT >= 33) {
+            // svez seznam oken namesto morda zastarelega iz predpomnilnika
+            try { clearCache() } catch (_: Exception) {}
+        }
         try {
             val r = Rect()
             for (w in windows) {
                 if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                     w.getBoundsInScreen(r)
+                    // okno brez visine pomeni skrito tipkovnico
+                    if (r.height() <= 0) continue
                     return maxOf(0, r.top)
                 }
             }
@@ -129,6 +165,8 @@ class DiktatA11yService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         main.removeCallbacks(poll)
         polling = false
+        inputActive = false
+        kbSeen = false
         overlay?.detach()
         overlay = null
         if (instance === this) instance = null

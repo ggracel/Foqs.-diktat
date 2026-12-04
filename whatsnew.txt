@@ -1,4 +1,3 @@
-0.11
-Mikrofon ob tipkovnici. Pokaže se zanesljivo in z novo animacijo.
-Slog zapisa. Pogovorno ali formalno, v Nastavitvah ju primerjaš z enim narekom.
-Samodejni konec. Ko utihneš, se besedilo vpiše samo.
+0.12
+Mikrofon ob tipkovnici. Zdaj se pokaže vsakič, ko tapneš v polje za besedilo.
+Preizkusi sloga. V Nastavitvah z enim narekom primerjaš Pogovorno in Formalno.

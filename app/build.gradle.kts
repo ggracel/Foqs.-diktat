@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = 100 + ciBuild
-        versionName = "0.11 (build $ciBuild)"
+        versionName = "0.12 (build $ciBuild)"
     }
 
     // Stalen podpis, da se nova verzija namesti cez staro in dovoljenja ostanejo.

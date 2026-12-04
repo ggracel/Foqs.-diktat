@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -56,41 +57,55 @@ class DiktatA11yService : AccessibilityService() {
             it.attach()
             it.setKeyboard(keyboardTop())
         }
+        // Storitev se je ravno zagnala (tudi po posodobitvi): tipkovnica je lahko ze odprta.
+        watchKeyboard()
         Account.prefetch(this)
     }
 
-    // Preverjanje tipkovnice: najvec enkrat na 120 ms, a vedno pride na vrsto.
-    // Prej se je ob vsakem novem dogodku prestavilo naprej. Aplikacija, ki dogodke posilja neprekinjeno
-    // (na primer med izpisovanjem odgovora), je tako preverjanje odlagala v nedogled in mikrofon se ni pokazal.
-    private var checkQueued = false
-    private var eventsSinceCheck = false
-    private val checkKeyboard = object : Runnable {
+    // Zaznavanje tipkovnice. Okno tipkovnice se v seznamu oken pojavi z zamikom (na Samsungu tudi
+    // nekaj desetink sekunde po dogodku), en sam pogled ga zato lahko zgresi in mikrofon se ne pokaze.
+    // Zato po vsakem dogodku gledamo veckrat zapored: vsakih 200 ms, se 2,4 sekunde po zadnjem dogodku.
+    private var burstUntil = 0L
+    private var polling = false
+    private var misses = 0
+    private val poll = object : Runnable {
         override fun run() {
-            val again = eventsSinceCheck
-            eventsSinceCheck = false
-            overlay?.setKeyboard(keyboardTop())
-            if (again) {
-                // okna so se med cakanjem se spreminjala: se en pogled, da ujamemo koncno stanje
-                main.postDelayed(this, 160)
+            val top = keyboardTop()
+            if (top >= 0) {
+                misses = 0
+                overlay?.setKeyboard(top)
             } else {
-                checkQueued = false
+                // Skrijemo sele po dveh zaporednih pogledih brez tipkovnice, da mikrofon ne utripa,
+                // ko se okna med odpiranjem za hip preuredijo.
+                misses++
+                if (misses >= 2) overlay?.setKeyboard(-1)
+            }
+            if (SystemClock.uptimeMillis() < burstUntil || misses == 1) {
+                main.postDelayed(this, 200)
+            } else {
+                polling = false
             }
         }
     }
 
+    private fun watchKeyboard() {
+        burstUntil = SystemClock.uptimeMillis() + 2400L
+        if (!polling) {
+            polling = true
+            main.postDelayed(poll, 90)
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Vsebine dogodka ne beremo. Sluzi samo kot znak, da se je na zaslonu nekaj premaknilo
+        // (novo okno, tap v polje), zato je cas, da pogledamo, ali je tipkovnica odprta.
         val t = event?.eventType ?: return
         if (t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-            t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            t == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            t == AccessibilityEvent.TYPE_VIEW_CLICKED
         ) {
-            // Okna se ob odpiranju tipkovnice spremenijo veckrat zapored, zato pocakamo trenutek.
-            if (checkQueued) {
-                eventsSinceCheck = true
-            } else {
-                checkQueued = true
-                eventsSinceCheck = false
-                main.postDelayed(checkKeyboard, 120)
-            }
+            watchKeyboard()
         }
     }
 
@@ -112,6 +127,8 @@ class DiktatA11yService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        main.removeCallbacks(poll)
+        polling = false
         overlay?.detach()
         overlay = null
         if (instance === this) instance = null

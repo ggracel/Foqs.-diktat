@@ -1,4 +1,4 @@
-0.10
-Obvestilo o novi verziji. Ko je kaj novega, ti aplikacija pove sama.
+0.11
+Mikrofon ob tipkovnici. Pokaže se zanesljivo, brez ponovnega odpiranja.
 Slog zapisa. Pogovorno ali formalno, izbereš sam.
 Samodejni konec. Ko utihneš, se besedilo vpiše samo.

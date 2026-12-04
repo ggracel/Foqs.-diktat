@@ -56,6 +56,8 @@ class Overlay(private val svc: DiktatA11yService) {
     private var bubble: BubbleView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
     private var kbTop = -1
+    private var inputOn = false
+    private var lastKb = -2
 
     private val onChange: () -> Unit = { render() }
 
@@ -349,13 +351,29 @@ class Overlay(private val svc: DiktatA11yService) {
         // Tipkovnica se je odprla: verjetno bo kdo diktiral, zato kljuc pripravimo vnaprej.
         if (top >= 0 && kbTop < 0) Account.prefetch(svc)
         kbTop = top
+        // Zapomnimo si, kje je tipkovnica obicajno, da mikrofon sedi na istem mestu tudi, ko je zaprta.
+        if (top >= svc.resources.displayMetrics.heightPixels / 4) {
+            if (lastKb == -2) lastKb = Prefs.lastKb(svc)
+            if (top != lastKb) {
+                lastKb = top
+                Prefs.setLastKb(svc, top)
+            }
+        }
+        refreshBubble()
+    }
+
+    /** Klice storitev: ali je kurzor v polju za tekst. Mikrofon se pokaze ze takrat, tudi brez tipkovnice. */
+    fun setInput(on: Boolean) {
+        if (on == inputOn) return
+        if (on) Account.prefetch(svc)
+        inputOn = on
         refreshBubble()
     }
 
     fun refreshBubble() {
         val onlyKb = Prefs.bubbleKb(svc)
         val want = Prefs.bubble(svc) &&
-            (!onlyKb || kbTop >= 0 || Dictation.state == Dictation.State.LISTENING)
+            (!onlyKb || kbTop >= 0 || inputOn || Dictation.state == Dictation.State.LISTENING)
         if (!want) {
             removeBubble()
             return
@@ -403,12 +421,18 @@ class Overlay(private val svc: DiktatA11yService) {
         val lp = bubbleLp ?: return
         if (!Prefs.bubbleKb(svc) || Prefs.bubbleX(svc) >= 0) return
         val dm = svc.resources.displayMetrics
+        // Tipkovnica zaprta (polje je samo izbrano): vzamemo zadnji znani rob, da mikrofon ne skace.
+        var ref = kbTop
+        if (ref < 0) {
+            if (lastKb == -2) lastKb = Prefs.lastKb(svc)
+            ref = lastKb
+        }
         // Nekatere tipkovnice javijo okno cez cel zaslon. Takrat roba ne poznamo.
-        if (kbTop < dm.heightPixels / 4) return
+        if (ref < dm.heightPixels / 4) return
         val size = dp(48f)
         val x = dm.widthPixels - size - dp(8f)
         // 72 dp nad tipkovnico: nad vrstico za vnos, da ne prekrije gumba Poslji.
-        val y = (kbTop - size - dp(72f)).coerceAtLeast(0)
+        val y = (ref - size - dp(72f)).coerceAtLeast(0)
         if (lp.x == x && lp.y == y) return
         lp.x = x
         lp.y = y

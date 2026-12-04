@@ -21,6 +21,10 @@ object Prefs {
     fun bubbleKb(c: Context): Boolean = sp(c).getBoolean("bubbleKb", true)
     fun setBubbleKb(c: Context, v: Boolean) = sp(c).edit().putBoolean("bubbleKb", v).apply()
 
+    /** Zadnji znani zgornji rob tipkovnice: tja postavimo mikrofon, ko je polje izbrano, tipkovnica pa zaprta. */
+    fun lastKb(c: Context): Int = sp(c).getInt("lastKb", -1)
+    fun setLastKb(c: Context, v: Int) = sp(c).edit().putInt("lastKb", v).apply()
+
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 

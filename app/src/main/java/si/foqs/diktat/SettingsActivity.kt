@@ -204,7 +204,7 @@ class SettingsActivity : Activity() {
             Prefs.setBubble(this, it)
             DiktatA11yService.instance?.refreshBubble()
         }, gap(8f))
-        col.addView(toggle("Mikrofon samo ob tipkovnici", "Plavajoč mikrofon se pokaže, ko se odpre tipkovnica, in izgine z njo.", Prefs.bubbleKb(this)) {
+        col.addView(toggle("Mikrofon samo ob pisanju", "Pokaže se, ko tapneš v polje za besedilo, in izgine, ko ga zapustiš. Izklopljeno: vedno na zaslonu.", Prefs.bubbleKb(this)) {
             Prefs.setBubbleKb(this, it)
             DiktatA11yService.instance?.refreshBubble()
         }, gap(8f))

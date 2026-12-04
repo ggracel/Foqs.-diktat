@@ -92,6 +92,8 @@ class DiktatA11yService : AccessibilityService() {
                     overlay?.setKeyboard(-1)
                 }
             }
+            // Starejsi Android (pred 13) signala o vnosu nima: tam sami pogledamo, ali je kurzor v polju.
+            if (Build.VERSION.SDK_INT < 33) applyInput(hasInput())
             val burst = SystemClock.uptimeMillis() < burstUntil || misses == 1
             if (burst || inputActive || kbSeen) {
                 // Hitro med nizom, zmerno, ko je tipkovnica odprta (da ujamemo zaprtje),
@@ -121,8 +123,26 @@ class DiktatA11yService : AccessibilityService() {
     /** Android 13+: sistem poklice to enkrat in nam potem javlja zacetek in konec vnosa. */
     override fun onCreateInputMethod(): InputMethod = DiktatInput(this) { on ->
         main.post {
-            inputActive = on
+            applyInput(on)
             watchKeyboard()
+        }
+    }
+
+    // Kurzor v polju za tekst = mikrofon je na zaslonu (tako kot pri Wispr Flow), tudi ce je tipkovnica zaprta.
+    // Izklop zakasnimo za hip: ob posiljanju sporocila sistem vnos konca in takoj spet zacne,
+    // brez zakasnitve bi mikrofon vsakic izginil in se znova pojavil.
+    private val inputOff = Runnable {
+        inputActive = false
+        overlay?.setInput(false)
+    }
+
+    private fun applyInput(on: Boolean) {
+        if (on) {
+            main.removeCallbacks(inputOff)
+            inputActive = true
+            overlay?.setInput(true)
+        } else if (inputActive && !main.hasCallbacks(inputOff)) {
+            main.postDelayed(inputOff, 450)
         }
     }
 
@@ -164,6 +184,7 @@ class DiktatA11yService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         main.removeCallbacks(poll)
+        main.removeCallbacks(inputOff)
         polling = false
         inputActive = false
         kbSeen = false

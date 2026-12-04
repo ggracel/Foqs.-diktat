@@ -1,5 +1,7 @@
 package si.foqs.diktat
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -18,6 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
@@ -84,7 +87,7 @@ class Overlay(private val svc: DiktatA11yService) {
         Dictation.removeListener(onChange)
         main.removeCallbacksAndMessages(null)
         removePill(false)
-        removeBubble()
+        removeBubble(true)
     }
 
     // ------------------------------------------------------------- kapsula
@@ -357,8 +360,41 @@ class Overlay(private val svc: DiktatA11yService) {
             removeBubble()
             return
         }
+        val fresh = bubble == null
         addBubble()
         placeAboveKeyboard()
+        if (fresh) {
+            // Prihod "Krog": tanek turkizen krog se razsiri, iz njega zraste gumb.
+            val b = bubble
+            val lp = bubbleLp
+            if (b != null && lp != null) {
+                b.appear()
+                ringAt(lp.x + lp.width / 2, lp.y + lp.height / 2)
+            }
+        }
+    }
+
+    /** Enkraten krog okoli mesta, kjer se pojavi mikrofon. Svoje okno, ki ne lovi dotikov. */
+    private fun ringAt(cx: Int, cy: Int) {
+        val size = dp(92f)
+        val v = RingFx(svc)
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = cx - size / 2
+        lp.y = cy - size / 2
+        try {
+            wm.addView(v, lp)
+        } catch (e: Exception) {
+            return
+        }
+        v.play { try { wm.removeView(v) } catch (_: Exception) {} }
     }
 
     /** Dokler mikrofona nisi sam prestavil, sedi desno nad vrstico za vnos. */
@@ -462,18 +498,20 @@ class Overlay(private val svc: DiktatA11yService) {
         bubble = b
         bubbleLp = lp
         b.setActive(Dictation.state == Dictation.State.LISTENING)
-        b.alpha = 0f
-        b.scaleX = 0.6f
-        b.scaleY = 0.6f
-        b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
-            .setInterpolator(OvershootInterpolator(1.6f)).start()
     }
 
-    private fun removeBubble() {
+    /** now = true: brez animacije (storitev se ustavlja). Sicer se gumb skrci v piko in sele nato odstrani. */
+    private fun removeBubble(now: Boolean = false) {
         val b = bubble ?: return
         bubble = null
         bubbleLp = null
-        try { wm.removeView(b) } catch (_: Exception) {}
+        b.setOnTouchListener(null)
+        if (now) {
+            b.cancelAnim()
+            try { wm.removeView(b) } catch (_: Exception) {}
+        } else {
+            b.vanish { try { wm.removeView(b) } catch (_: Exception) {} }
+        }
     }
 
     private fun trigger() {
@@ -551,6 +589,55 @@ class BubbleView(ctx: Context) : View(ctx) {
     private val r = RectF()
     private var active = false
 
+    // Prihod in odhod: 0 = neviden, skrcen v piko; 1 = gumb v polni velikosti.
+    private var show = 1f
+    private var anim: ValueAnimator? = null
+
+    fun cancelAnim() {
+        anim?.cancel()
+        anim = null
+    }
+
+    /** Gumb zraste iz pike (0,34 s, z zamikom 0,06 s, da ga krog prehiti). */
+    fun appear() {
+        cancelAnim()
+        show = 0f
+        invalidate()
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340
+            startDelay = 60
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener {
+                show = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    /** Gumb se skrci v piko (0,22 s), nato klice done. */
+    fun vanish(done: () -> Unit) {
+        cancelAnim()
+        var finished = false
+        anim = ValueAnimator.ofFloat(show, 0f).apply {
+            duration = 220
+            interpolator = AccelerateInterpolator(1.4f)
+            addUpdateListener {
+                show = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!finished) {
+                        finished = true
+                        done()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
     fun setActive(a: Boolean) {
         if (a == active) return
         active = a
@@ -565,6 +652,14 @@ class BubbleView(ctx: Context) : View(ctx) {
         val cx = width / 2f
         val cy = height / 2f
         val rad = minOf(cx, cy) - 2f * d
+        val t = show.coerceIn(0f, 1f)
+        if (t <= 0.001f) return
+        val animating = t < 0.999f
+        if (animating) {
+            c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * t).toInt())
+            val sc = 0.25f + 0.75f * t
+            c.scale(sc, sc, cx, cy)
+        }
         c.drawCircle(cx, cy, rad, fill)
         c.drawCircle(cx, cy, rad, ring)
         // telo mikrofona
@@ -575,5 +670,46 @@ class BubbleView(ctx: Context) : View(ctx) {
         r.set(cx - 7.5f * d, cy - 6f * d, cx + 7.5f * d, cy + 7f * d)
         c.drawArc(r, 0f, 180f, false, line)
         c.drawLine(cx, cy + 7f * d, cx, cy + 11f * d, line)
+        if (animating) c.restore()
+    }
+}
+
+/** Enkraten tanek krog, ki se razsiri in izgine (0,62 s). Narise se enkrat, nic se ne ponavlja. */
+class RingFx(ctx: Context) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * d
+        color = TEAL
+    }
+    private var t = 0f
+
+    fun play(done: () -> Unit) {
+        var finished = false
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 620
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener {
+                t = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!finished) {
+                        finished = true
+                        done()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val base = 22f * d
+        val rad = base * (0.4f + 1.35f * t)
+        val a = if (t < 0.25f) t / 0.25f * 0.8f else 0.8f * (1f - (t - 0.25f) / 0.75f)
+        p.alpha = (255 * a.coerceIn(0f, 1f)).toInt()
+        c.drawCircle(width / 2f, height / 2f, rad, p)
     }
 }

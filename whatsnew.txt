@@ -1,4 +1,4 @@
 0.11
-Mikrofon ob tipkovnici. Pokaže se zanesljivo, brez ponovnega odpiranja.
+Mikrofon ob tipkovnici. Pokaže se zanesljivo in z novo animacijo.
 Slog zapisa. Pogovorno ali formalno, izbereš sam.
 Samodejni konec. Ko utihneš, se besedilo vpiše samo.

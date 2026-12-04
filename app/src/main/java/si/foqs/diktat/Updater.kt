@@ -61,14 +61,14 @@ object Updater {
     }
 
     /**
-     * Tiho preverjanje v ozadju (ob odprtju tipkovnice), najvec enkrat na 12 ur.
+     * Tiho preverjanje v ozadju (ob odprtju tipkovnice), najvec enkrat na 3 ure.
      * Ce je nova verzija, uporabnik dobi obvestilo. Za vsako verzijo samo enkrat.
      */
     fun background(c: Context) {
         val app = c.applicationContext
         val p = up(app)
         val now = System.currentTimeMillis()
-        if (now - p.getLong("bgAt", 0L) < 12L * 3600L * 1000L) return
+        if (now - p.getLong("bgAt", 0L) < 3L * 3600L * 1000L) return
         p.edit().putLong("bgAt", now).apply()
         Thread({
             try {
@@ -89,7 +89,7 @@ object Updater {
                     Notify.update(app, n)
                 }
             } catch (_: Exception) {
-                // brez povezave: poskusimo spet cez 12 ur
+                // brez povezave: poskusimo spet cez 3 ure
             }
         }, "diktat-update-bg").start()
     }

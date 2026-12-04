@@ -61,35 +61,55 @@ object Updater {
     }
 
     /**
-     * Tiho preverjanje v ozadju (ob odprtju tipkovnice), najvec enkrat na 3 ure.
-     * Ce je nova verzija, uporabnik dobi obvestilo. Za vsako verzijo samo enkrat.
+     * Tiho preverjanje v ozadju, ko tapnes v polje za besedilo. Prijavljen uporabnik vprasa nas streznik
+     * (najvec enkrat na 2 minuti), zato obvestilo o novi verziji pride kmalu po koncu gradnje.
+     * Brez prijave ali ce streznik ne odgovori: neposredno GitHub, najvec enkrat na 3 ure.
+     * Za vsako verzijo uporabnik dobi obvestilo samo enkrat.
      */
     fun background(c: Context) {
         val app = c.applicationContext
         val p = up(app)
         val now = System.currentTimeMillis()
-        if (now - p.getLong("bgAt", 0L) < 3L * 3600L * 1000L) return
+        val logged = Account.loggedIn(app)
+        val gap = if (logged) 2L * 60L * 1000L else 3L * 3600L * 1000L
+        val last = p.getLong("bgAt", 0L)
+        if (now >= last && now - last < gap) return
         p.edit().putLong("bgAt", now).apply()
         Thread({
             try {
-                val req = Request.Builder().url(API)
-                    .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", AGENT)
-                    .build()
-                val body = client.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("koda " + r.code)
-                    r.body?.string() ?: ""
+                var latest = 0
+                var notes = ""
+                if (logged) {
+                    val r = Account.latest(app)
+                    if (r != null) {
+                        latest = r.first
+                        notes = r.second
+                    }
                 }
-                val o = JSONObject(body)
-                val latest = o.optString("tag_name").substringAfter("build-", "0").toIntOrNull() ?: 0
-                if (latest > 0) remember(app, latest, o.optString("body", ""))
+                val ghLast = p.getLong("ghAt", 0L)
+                if (latest <= 0 && (now < ghLast || now - ghLast >= 3L * 3600L * 1000L)) {
+                    p.edit().putLong("ghAt", now).apply()
+                    val req = Request.Builder().url(API)
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", AGENT)
+                        .build()
+                    val body = client.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) throw IOException("koda " + r.code)
+                        r.body?.string() ?: ""
+                    }
+                    val o = JSONObject(body)
+                    latest = o.optString("tag_name").substringAfter("build-", "0").toIntOrNull() ?: 0
+                    notes = o.optString("body", "")
+                }
+                // Starejse stevilke od ze znane ne zapisemo (streznik je lahko za hip zadaj).
+                if (latest > 0 && latest >= p.getInt("build", 0)) remember(app, latest, notes)
                 val n = pending(app)
                 if (n != null && p.getInt("notified", 0) < n.build) {
                     p.edit().putInt("notified", n.build).apply()
                     Notify.update(app, n)
                 }
             } catch (_: Exception) {
-                // brez povezave: poskusimo spet cez 3 ure
+                // brez povezave: poskusimo ob naslednjem tapu v polje
             }
         }, "diktat-update-bg").start()
     }

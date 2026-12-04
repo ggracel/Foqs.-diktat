@@ -302,6 +302,19 @@ object Account {
         return if (out.isEmpty()) null else out
     }
 
+    /**
+     * Zadnja izdaja aplikacije, kot jo pozna nas streznik (ta GitHub vprasa najvec enkrat na minuto).
+     * Vrne stevilko builda in opis izdaje. null: ni prijave, ni povezave ali streznik izdaje ne pozna.
+     * Klici izven glavne niti.
+     */
+    fun latest(c: Context): Pair<Int, String>? {
+        if (!loggedIn(c)) return null
+        val (code, o) = call(c, JSONObject().put("action", "latest"))
+        if (code != 200) return null
+        val build = o.optInt("latest_build", 0)
+        return if (build > 0) Pair(build, o.optString("latest_body", "")) else null
+    }
+
     // ---------------------------------------------------------------- lastnik: ljudje in dostop
 
     /** Seznam ljudi z dostopom in prosenj. null: ni povezave ali ni pravic. Klici izven glavne niti. */

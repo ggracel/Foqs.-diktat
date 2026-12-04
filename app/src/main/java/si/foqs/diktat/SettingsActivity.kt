@@ -17,6 +17,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -54,6 +57,15 @@ class SettingsActivity : Activity() {
     private lateinit var peopleField: EditText
     private var peopleBusy = false
     private lateinit var testBtn: Button
+
+    // preizkus sloga: en narek, izpis v obeh slogih
+    private lateinit var cmpBtn: Button
+    private lateinit var cmpLive: TextView
+    private lateinit var cmpBox: LinearLayout
+    private var cmpActive = false
+    private var cmpBusy = false
+    private var cmpGen = 0
+    private var repaintStyle: (() -> Unit)? = null
     private lateinit var statusLine: TextView
     private lateinit var updLine: TextView
     private lateinit var updBtn: Button
@@ -236,7 +248,21 @@ class SettingsActivity : Activity() {
         styleCard.addView(styleSeg, gap(12f))
         styleCard.addView(styleNote, gap(10f))
         paintStyle()
+        repaintStyle = paintStyle
         col.addView(styleCard, gap(8f))
+        // preizkus sloga: poves enkrat, vidis Pogovorno in Formalno enega pod drugim
+        val cmpCard = card()
+        cmpCard.addView(txt("Preizkusi sloga", 15f, Color.WHITE, true))
+        cmpCard.addView(
+            txt("Povej stavek ali dva. Pokažem ti oba sloga, da ju primerjaš.", 12.5f, mut, false), gap(3f)
+        )
+        cmpBtn = button("Govori in primerjaj", true) { compareTap() }
+        cmpCard.addView(cmpBtn, gap(12f))
+        cmpLive = txt("", 14.5f, 0xFFD6D1D2.toInt(), false).apply { visibility = View.GONE }
+        cmpCard.addView(cmpLive, gap(10f))
+        cmpBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cmpCard.addView(cmpBox)
+        col.addView(cmpCard, gap(8f))
         col.addView(toggle("Samodejno končaj, ko utihneš", "Ko nehaš govoriti, se besedilo vpiše samo. Izklopljeno: končaš z drugim pritiskom.", Prefs.autoStop(this)) {
             Prefs.setAutoStop(this, it)
         }, gap(8f))
@@ -402,6 +428,18 @@ class SettingsActivity : Activity() {
     override fun onPause() {
         // okno z novostmi ne sme ostati odprto brez zaslona pod njim
         sheet?.dismiss()
+        // preizkus sloga ne sme ostati napol odprt: narek, ki se konca brez zaslona, se zavrze
+        if (cmpActive) {
+            cmpActive = false
+            if (Dictation.state == Dictation.State.LISTENING) {
+                Dictation.capture = { _ -> }
+                Dictation.toggle(this)
+            } else {
+                Dictation.capture = null
+            }
+            cmpLive.visibility = View.GONE
+            cmpBtn.text = "Govori in primerjaj"
+        }
         Dictation.removeListener(onChange)
         Updater.removeListener(onUpdate)
         super.onPause()
@@ -489,6 +527,21 @@ class SettingsActivity : Activity() {
         ) {
             refreshUsage()
         }
+        if (cmpActive) {
+            when (Dictation.state) {
+                Dictation.State.LISTENING -> {
+                    val live = Dictation.liveText.trim()
+                    cmpLive.text = if (live.isEmpty()) "Poslušam ..." else live
+                }
+                Dictation.State.ERROR -> {
+                    cmpActive = false
+                    Dictation.capture = null
+                    cmpLive.text = "Napaka: " + Dictation.message
+                    cmpBtn.text = "Govori in primerjaj"
+                }
+                else -> {}
+            }
+        }
         when (Dictation.state) {
             Dictation.State.LISTENING -> {
                 testBtn.text = "Ustavi in vpiši"
@@ -510,6 +563,136 @@ class SettingsActivity : Activity() {
                 testBtn.text = "Začni diktirati"
             }
         }
+    }
+
+    // ---------------------------------------------------------------- preizkus sloga
+
+    private fun compareTap() {
+        if (cmpBusy) return
+        if (cmpActive) {
+            // drugi pritisk konca narek
+            if (Dictation.state == Dictation.State.LISTENING) Dictation.toggle(this)
+            return
+        }
+        if (!ready()) {
+            Toast.makeText(this, "Najprej uredi dovoljenji in prijavo", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Dictation.state == Dictation.State.LISTENING || Dictation.state == Dictation.State.FINISHING) {
+            Toast.makeText(this, "Počakaj, da se trenutni narek konča", Toast.LENGTH_SHORT).show()
+            return
+        }
+        cmpActive = true
+        cmpBox.removeAllViews()
+        cmpLive.text = "Poslušam ..."
+        cmpLive.visibility = View.VISIBLE
+        cmpBtn.text = "Končaj"
+        currentFocus?.clearFocus()
+        Dictation.capture = { raw -> runOnUiThread { compareGot(raw) } }
+        Dictation.toggle(this)
+    }
+
+    /** Surov prepis je tu: v ozadju ga damo skozi oba sloga, enega za drugim. */
+    private fun compareGot(raw: String) {
+        if (!cmpActive) return
+        cmpActive = false
+        cmpBusy = true
+        cmpBtn.isEnabled = false
+        cmpBtn.alpha = 0.5f
+        cmpBtn.text = "Govori in primerjaj"
+        cmpLive.text = "Pripravljam oba sloga ..."
+        val gen = ++cmpGen
+        val app = applicationContext
+        Thread({
+            val casual = try { Account.restyle(app, raw, "casual") } catch (_: Exception) { null }
+            val formal = try { Account.restyle(app, raw, "formal") } catch (_: Exception) { null }
+            runOnUiThread {
+                if (gen == cmpGen && !isFinishing && !isDestroyed) {
+                    cmpBusy = false
+                    cmpBtn.isEnabled = true
+                    cmpBtn.alpha = 1f
+                    cmpBtn.text = "Poskusi znova"
+                    cmpLive.visibility = View.GONE
+                    showCompare(raw, casual, formal)
+                }
+            }
+        }, "diktat-compare").start()
+    }
+
+    private fun showCompare(raw: String, casual: String?, formal: String?) {
+        cmpBox.removeAllViews()
+        cmpBox.addView(compareBox("Kot si povedal", raw, null, null) {}, gap(12f))
+        cmpBox.addView(compareBox("Pogovorno", casual, "casual", formal) { showCompare(raw, casual, formal) }, gap(10f))
+        cmpBox.addView(compareBox("Formalno", formal, "formal", casual) { showCompare(raw, casual, formal) }, gap(10f))
+        val foot = if (casual == null && formal == null)
+            "Slog trenutno ni na voljo. Poskusi znova čez nekaj trenutkov."
+        else "Obarvane besede so razlika med slogoma. Besedilo iz preizkusa se ne vpiše nikamor."
+        cmpBox.addView(txt(foot, 12f, 0xFF6F6869.toInt(), false), gap(10f))
+    }
+
+    /** key == null: surov prepis (brez izbire). other: besedilo drugega sloga, za oznacitev razlik. */
+    private fun compareBox(label: String, text: String?, key: String?, other: String?, onPick: () -> Unit): View {
+        val selected = key != null && Prefs.style(this) == key
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box(if (key == null) 0x00000000 else 0xFF141112.toInt(), if (selected) teal else line)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(13f))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(
+            TextView(this).apply {
+                this.text = label.uppercase()
+                textSize = 11.5f
+                letterSpacing = 0.08f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (selected) teal else mut)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (selected) head.addView(txt("izbrano", 12f, teal, true))
+        b.addView(head)
+        if (text == null) {
+            b.addView(txt("Tega sloga ni bilo mogoče pripraviti.", 14f, mut, false), gap(6f))
+            return b
+        }
+        val shown: CharSequence = if (key != null && other != null) markDiff(text, other) else text
+        val body = TextView(this).apply {
+            textSize = if (key == null) 14.5f else 15.5f
+            setTextColor(if (key == null) mut else Color.WHITE)
+            setLineSpacing(0f, 1.25f)
+            setText(shown)
+        }
+        b.addView(body, gap(6f))
+        if (key != null && !selected) {
+            b.addView(button("Uporabi ta slog", false) {
+                Prefs.setStyle(this, key)
+                repaintStyle?.invoke()
+                onPick()
+            }.apply { minHeight = dp(42f); textSize = 13.5f }, gap(10f))
+        }
+        return b
+    }
+
+    /** Rahlo obarva besede, ki jih v drugem slogu ni (brez locil in velikosti crk). */
+    private fun markDiff(text: String, other: String): CharSequence {
+        fun norm(w: String) = w.lowercase().trim { !it.isLetterOrDigit() }
+        val have = HashSet<String>()
+        for (w in other.split(Regex("\\s+"))) { val n = norm(w); if (n.isNotEmpty()) have.add(n) }
+        val out = SpannableString(text)
+        val m = Regex("\\S+").findAll(text)
+        for (r in m) {
+            val n = norm(r.value)
+            if (n.isNotEmpty() && !have.contains(n)) {
+                out.setSpan(
+                    BackgroundColorSpan(0x3346BEC5), r.range.first, r.range.last + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
+        return out
     }
 
     // ---------------------------------------------------------------- poraba

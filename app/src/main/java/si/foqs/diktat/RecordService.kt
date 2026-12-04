@@ -480,6 +480,8 @@ class RecordService : Service() {
     /** Nacin "vpisuj sproti": vpise samo ze dokoncne besede. */
     private fun flushLive() {
         if (delivered || liveBroken) return
+        // Preizkus sloga: besedilo se ne vpisuje nikamor.
+        if (Dictation.capture != null) return
         // S slogom se besedilo vpise sele na koncu, ko je preoblikovano. Sproti bi vpisali surovega.
         if (Prefs.style(this) != "none") return
         if (SystemClock.elapsedRealtime() < liveRetryAt) return
@@ -514,6 +516,18 @@ class RecordService : Service() {
 
         if (raw.isEmpty()) {
             Dictation.set(Dictation.State.ERROR, "Nič nisem slišal")
+            finishService()
+            return
+        }
+
+        // Preizkus sloga v nastavitvah: surov prepis gre nastavitvam, nikamor se ne vpise in ne kopira.
+        val cap = Dictation.capture
+        if (cap != null && styled == null) {
+            Dictation.capture = null
+            Dictation.preview = ""
+            Dictation.set(Dictation.State.IDLE)
+            Dictation.buzz(this, true)
+            try { cap(raw) } catch (_: Exception) {}
             finishService()
             return
         }
@@ -642,6 +656,8 @@ class RecordService : Service() {
 
     private fun finishService() {
         styling = false
+        // preizkus sloga velja samo za en narek: po koncu (tudi ob napaki) ne sme ostati nastavljen
+        Dictation.capture = null
         recordUsage()
         session++
         main.removeCallbacksAndMessages(null)

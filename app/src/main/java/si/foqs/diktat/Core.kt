@@ -75,6 +75,11 @@ object Dictation {
     @Volatile var liveText: String = ""
     @Volatile var liveFinal: Int = 0
     @Volatile var message: String = ""
+    /**
+     * Preizkus sloga v nastavitvah: ce je nastavljeno, se naslednji narek ne vpise nikamor,
+     * ampak gre surov prepis temu klicatelju (enkrat, na glavni niti).
+     */
+    @Volatile var capture: ((String) -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = ArrayList<() -> Unit>()

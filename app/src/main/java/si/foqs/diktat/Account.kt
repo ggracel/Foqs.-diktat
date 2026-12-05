@@ -246,6 +246,7 @@ object Account {
     fun prefetch(c: Context) {
         val app = c.applicationContext
         Updater.background(app)
+        Diag.maybeSend(app)
         if (!loggedIn(app)) return
         pollAdmin(app)
         if (tempKey.isNotEmpty() && tempUntil - 120_000L > System.currentTimeMillis()) return
@@ -313,6 +314,12 @@ object Account {
         if (code != 200) return null
         val build = o.optInt("latest_build", 0)
         return if (build > 0) Pair(build, o.optString("latest_body", "")) else null
+    }
+
+    /** Lastnik: dnevnik mikrofona na streznik (samo dogodki prikaza, nikoli besedilo). */
+    fun sendDiag(c: Context, text: String): Boolean {
+        val (code, _) = call(c, JSONObject().put("action", "diag").put("text", text.takeLast(60000)))
+        return code == 200
     }
 
     // ---------------------------------------------------------------- lastnik: ljudje in dostop

@@ -12,17 +12,19 @@ import android.view.inputmethod.EditorInfo
  */
 class DiktatInput(
     svc: AccessibilityService,
-    private val onChange: (Boolean) -> Unit
+    private val onChange: (Boolean, String) -> Unit
 ) : InputMethod(svc) {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         // TYPE_NULL: fokus je na necem, kar ni polje za tekst (gumb, seznam).
-        onChange(attribute.inputType != InputType.TYPE_NULL)
+        val info = (attribute.packageName ?: "?") + " vrsta=0x" + Integer.toHexString(attribute.inputType) +
+            (if (restarting) " ponovno" else "")
+        onChange(attribute.inputType != InputType.TYPE_NULL, info)
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
-        onChange(false)
+        onChange(false, "")
     }
 }

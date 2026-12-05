@@ -517,10 +517,12 @@ class Overlay(private val svc: DiktatA11yService) {
         try {
             wm.addView(b, lp)
         } catch (e: Exception) {
+            Diag.log("mikrofona NI BILO MOGOCE dodati: " + e)
             return
         }
         bubble = b
         bubbleLp = lp
+        Diag.log("mikrofon POKAZAN na " + lp.x + "," + lp.y + " (tipkovnica=" + kbTop + " polje=" + inputOn + ")")
         b.setActive(Dictation.state == Dictation.State.LISTENING)
     }
 
@@ -529,6 +531,7 @@ class Overlay(private val svc: DiktatA11yService) {
         val b = bubble ?: return
         bubble = null
         bubbleLp = null
+        Diag.log("mikrofon skrit (tipkovnica=" + kbTop + " polje=" + inputOn + ")")
         b.setOnTouchListener(null)
         if (now) {
             b.cancelAnim()
@@ -539,6 +542,7 @@ class Overlay(private val svc: DiktatA11yService) {
     }
 
     private fun trigger() {
+        Diag.log("tap na mikrofon")
         if (Dictation.state == Dictation.State.LISTENING) {
             Dictation.toggle(svc)
             return

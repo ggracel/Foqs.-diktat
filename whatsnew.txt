@@ -1,4 +1,3 @@
-0.13
-Mikrofon se pokaže takoj, ko tapneš v polje za besedilo, tudi če je tipkovnica zaprta.
-Nove verzije izveš v nekaj minutah, ne več šele po urah.
-Preizkusi sloga. V Nastavitvah z enim narekom primerjaš Pogovorno in Formalno.
+0.14
+Mikrofon. Pokaže se, ko je izbrano polje za besedilo, zaznava je na novo napisana.
+Nove verzije izveš v nekaj minutah.

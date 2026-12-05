@@ -11,6 +11,8 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
@@ -26,6 +28,7 @@ class DiktatA11yService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: DiktatA11yService? = null
+        private var crashLogInstalled = false
 
         private val clipHandler = Handler(Looper.getMainLooper())
 
@@ -55,95 +58,143 @@ class DiktatA11yService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        overlay = Overlay(this).also {
-            it.attach()
-            it.setKeyboard(keyboardTop(true))
-        }
-        // Storitev se je ravno zagnala (tudi po posodobitvi): tipkovnica je lahko ze odprta.
-        watchKeyboard()
+        installCrashLog()
+        Diag.log("storitev povezana")
+        overlay = Overlay(this).also { it.attach() }
+        // Storitev se je ravno zagnala (tudi po posodobitvi): polje je lahko ze izbrano.
+        wake("zagon")
         Account.prefetch(this)
     }
 
-    // Zaznavanje tipkovnice. Trije varovalni sloji, ker en sam ni bil dovolj zanesljiv:
-    // 1. Android 13+: sistem nam sam pove, da je kurzor v polju za tekst (DiktatInput). Dokler je,
-    //    gledamo za tipkovnico ves cas, ne samo nekaj sekund po dogodku.
-    // 2. Pred vsakim pogledom pocistimo predpomnilnik oken. Seznam oken, ki ga vrne sistem, je lahko
-    //    zastarel (znana tekma v Androidu): brez ciscenja bi ponovni pogledi brali isti stari seznam
-    //    in tipkovnice ne bi videli, ceprav je odprta.
-    // 3. Dogodki o oknih in tapih kot prej sprozijo hiter niz pogledov (vsakih 200 ms, 2,4 s).
-    @Volatile private var inputActive = false
-    private var kbSeen = false
-    private var burstUntil = 0L
-    private var polling = false
-    private var misses = 0
-    private val poll = object : Runnable {
+    private fun installCrashLog() {
+        if (crashLogInstalled) return
+        crashLogInstalled = true
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        val app = applicationContext
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { Diag.crash(app, e) } catch (_: Throwable) {}
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    // ---------------------------------------------------------------- kdaj pokazati mikrofon
+    //
+    // Pravilo: mikrofon je na zaslonu, ce drzi VSAJ ENO od trojega:
+    //   1. sistem nam je javil, da se je zacel vnos v polje za tekst (DiktatInput, Android 13+),
+    //   2. v oknu v ospredju je izbrano polje, v katero se da pisati (pogledamo sami),
+    //   3. odprta je tipkovnica.
+    // Skrije se sele, ko dvakrat zapored ne drzi nic od tega.
+    //
+    // Vsa vprasanja sistemu (seznam oken, izbrano polje) tecejo na LOCENI niti. Prej so tekla na glavni:
+    // ko se odpira tipkovnica, sistem z odgovorom rad zamudi, glavna nit je takrat stala in mikrofon se
+    // ni mogel narisati ravno v trenutku, ko bi se moral.
+    private val watchThread = HandlerThread("diktat-watch").apply { start() }
+    private val watch = Handler(watchThread.looper)
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+
+    @Volatile private var imeInput = false     // signal 1
+    @Volatile private var focusOn = false      // signal 2 (po zakasnitvi)
+    @Volatile private var kbSeen = false       // signal 3 (po zakasnitvi)
+    @Volatile private var burstUntil = 0L
+    @Volatile private var lastKick = 0L
+    private val scanLock = Any()
+    private var scanning = false
+
+    private var kbMiss = 0
+    private var focusMiss = 0
+    private var shownKb = -2
+    private var shownInput: Boolean? = null
+
+    private val scan = object : Runnable {
         override fun run() {
+            val t0 = SystemClock.uptimeMillis()
             val top = keyboardTop(true)
-            if (top >= 0) {
-                misses = 0
-                kbSeen = true
-                overlay?.setKeyboard(top)
-            } else {
-                // Skrijemo sele po dveh zaporednih pogledih brez tipkovnice, da mikrofon ne utripa,
-                // ko se okna med odpiranjem za hip preuredijo.
-                misses++
-                if (misses >= 2) {
-                    kbSeen = false
-                    overlay?.setKeyboard(-1)
+            val focus = try { hasInput() } catch (_: Exception) { false }
+            val took = SystemClock.uptimeMillis() - t0
+            if (took > 400) Diag.log("pogled je trajal $took ms")
+            main.post { applyScan(top, focus) }
+
+            val now = SystemClock.uptimeMillis()
+            val burst = now < burstUntil
+            val active = top >= 0 || focus || imeInput || kbSeen || focusOn
+            val awake = try { power?.isInteractive != false } catch (_: Exception) { true }
+            synchronized(scanLock) {
+                if (awake && (burst || active)) {
+                    // Hitro po dogodku, zmerno, dokler je mikrofon na zaslonu (da ujamemo konec pisanja).
+                    watch.postDelayed(this, if (burst) 200L else 450L)
+                } else {
+                    scanning = false
                 }
-            }
-            // Starejsi Android (pred 13) signala o vnosu nima: tam sami pogledamo, ali je kurzor v polju.
-            if (Build.VERSION.SDK_INT < 33) applyInput(hasInput())
-            val burst = SystemClock.uptimeMillis() < burstUntil || misses == 1
-            if (burst || inputActive || kbSeen) {
-                // Hitro med nizom, zmerno, ko je tipkovnica odprta (da ujamemo zaprtje),
-                // pocasneje, ko je kurzor v polju, tipkovnice pa se ni.
-                main.postDelayed(this, if (burst) 200L else if (kbSeen) 350L else 600L)
-            } else {
-                polling = false
             }
         }
     }
 
-    private fun watchKeyboard() {
+    /** Nekaj se je zgodilo (dogodek, signal sistema): poglej zdaj in se nekaj casa glej pogosteje. */
+    private fun wake(why: String) {
         val now = SystemClock.uptimeMillis()
-        val wasBurst = now < burstUntil
-        burstUntil = now + 2400L
-        if (!polling) {
-            polling = true
-            main.postDelayed(poll, 90)
-        } else if (!wasBurst) {
-            // Tece pocasno gledanje: prestavimo ga na takoj. Med hitrim nizom urnika ne diramo,
-            // sicer bi ga aplikacije, ki posiljajo dogodke brez prestanka, kar naprej odlagale.
-            main.removeCallbacks(poll)
-            main.postDelayed(poll, 90)
+        burstUntil = now + 2500L
+        synchronized(scanLock) {
+            if (!scanning) {
+                scanning = true
+                lastKick = now
+                // dogodkov je prevec, da bi vsakega belezili: zapisemo samo zagon in signale sistema
+                if (!why.startsWith("dogodek")) Diag.log("zbujen: $why")
+                watch.postDelayed(scan, 40)
+            } else if (now - lastKick > 300L) {
+                // Ze gledamo: naslednji pogled prestavimo na takoj, a najvec enkrat na 0,3 s,
+                // da ga aplikacije, ki posiljajo dogodke brez prestanka, ne odlagajo v nedogled.
+                lastKick = now
+                watch.removeCallbacks(scan)
+                watch.postDelayed(scan, 40)
+            }
         }
+    }
+
+    /** Na glavni niti: rezultat pogleda pretvori v prikaz. */
+    private fun applyScan(top: Int, focus: Boolean) {
+        if (top >= 0) {
+            kbMiss = 0
+            kbSeen = true
+        } else if (++kbMiss >= 2) {
+            kbSeen = false
+        }
+        if (focus) {
+            focusMiss = 0
+            focusOn = true
+        } else if (++focusMiss >= 2) {
+            focusOn = false
+        }
+        val kb = if (kbSeen) (if (top >= 0) top else shownKb.coerceAtLeast(0)) else -1
+        val input = imeInput || focusOn
+        if (kb != shownKb || input != shownInput) {
+            Diag.log("stanje: tipkovnica=" + kb + " poljeSistem=" + imeInput + " poljePogled=" + focusOn)
+            shownKb = kb
+            shownInput = input
+        }
+        overlay?.setKeyboard(kb)
+        overlay?.setInput(input)
     }
 
     /** Android 13+: sistem poklice to enkrat in nam potem javlja zacetek in konec vnosa. */
-    override fun onCreateInputMethod(): InputMethod = DiktatInput(this) { on ->
+    override fun onCreateInputMethod(): InputMethod = DiktatInput(this) { on, info ->
         main.post {
-            applyInput(on)
-            watchKeyboard()
+            Diag.log("sistem: vnos " + (if (on) "ZACETEK " else "konec ") + info)
+            if (on) {
+                main.removeCallbacks(imeOff)
+                imeInput = true
+                // Ne cakamo na pogled: sistem je povedal, da je kurzor v polju, mikrofon gre takoj gor.
+                overlay?.setInput(true)
+            } else if (imeInput && !main.hasCallbacks(imeOff)) {
+                // Izklop zakasnimo: ob posiljanju sporocila sistem vnos konca in takoj spet zacne.
+                main.postDelayed(imeOff, 450)
+            }
+            wake("vnos")
         }
     }
 
-    // Kurzor v polju za tekst = mikrofon je na zaslonu (tako kot pri Wispr Flow), tudi ce je tipkovnica zaprta.
-    // Izklop zakasnimo za hip: ob posiljanju sporocila sistem vnos konca in takoj spet zacne,
-    // brez zakasnitve bi mikrofon vsakic izginil in se znova pojavil.
-    private val inputOff = Runnable {
-        inputActive = false
-        overlay?.setInput(false)
-    }
-
-    private fun applyInput(on: Boolean) {
-        if (on) {
-            main.removeCallbacks(inputOff)
-            inputActive = true
-            overlay?.setInput(true)
-        } else if (inputActive && !main.hasCallbacks(inputOff)) {
-            main.postDelayed(inputOff, 450)
-        }
+    private val imeOff = Runnable {
+        imeInput = false
+        wake("konec vnosa")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -153,9 +204,10 @@ class DiktatA11yService : AccessibilityService() {
         if (t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             t == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
-            t == AccessibilityEvent.TYPE_VIEW_CLICKED
+            t == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            t == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
         ) {
-            watchKeyboard()
+            wake("dogodek $t")
         }
     }
 
@@ -182,11 +234,18 @@ class DiktatA11yService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onDestroy() {
+        try { watchThread.quitSafely() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
-        main.removeCallbacks(poll)
-        main.removeCallbacks(inputOff)
-        polling = false
-        inputActive = false
+        Diag.log("storitev odklopljena")
+        main.removeCallbacks(imeOff)
+        watch.removeCallbacksAndMessages(null)
+        synchronized(scanLock) { scanning = false }
+        imeInput = false
+        focusOn = false
         kbSeen = false
         overlay?.detach()
         overlay = null

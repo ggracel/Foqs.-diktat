@@ -47,6 +47,7 @@ class HomeActivity : Activity() {
     companion object {
         const val EXTRA_NOTE = "note"
         const val EXTRA_FROM_HOME = "fromHome"
+        const val EXTRA_RECORD = "record"
     }
 
     private val bg = 0xFF0B090A.toInt()
@@ -89,7 +90,9 @@ class HomeActivity : Activity() {
             finish()
             return
         }
-        withIntro = savedInstanceState == null
+        // Iz widgeta (tap na gumb) zacnemo narek takoj, brez otvoritve.
+        val record = savedInstanceState == null && intent?.getBooleanExtra(EXTRA_RECORD, false) == true
+        withIntro = savedInstanceState == null && !record
 
         root = FrameLayout(this).apply { setBackgroundColor(bg) }
         setContentView(root)
@@ -222,6 +225,10 @@ class HomeActivity : Activity() {
         }
         renderList()
         handleIntent(intent)
+        if (record) {
+            intent?.removeExtra(EXTRA_RECORD)
+            main.postDelayed({ if (!isFinishing && !isDestroyed && !mine && !busy) micTap() }, 450L)
+        }
     }
 
     /** Tap na obvestilo opomnika odpre ta zapis. */
@@ -243,6 +250,7 @@ class HomeActivity : Activity() {
         if (!::root.isInitialized) return
         Dictation.addListener(onChange)
         renderList()
+        NotesWidget.refresh(this) // "Danes" in "Jutri" na widgetu ostaneta tocna
         Account.prefetch(this)
     }
 

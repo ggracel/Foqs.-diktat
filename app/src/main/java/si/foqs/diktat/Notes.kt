@@ -90,6 +90,8 @@ object Notes {
             tmp.renameTo(File(c.filesDir, fileName(c)))
         } catch (_: Exception) {
         }
+        // vsaka sprememba zapiskov osvezi tudi widget na domacem zaslonu
+        NotesWidget.refresh(c)
     }
 
     fun newId(): Long = synchronized(lock) {

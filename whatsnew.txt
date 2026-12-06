@@ -1,4 +1,4 @@
-0.15
+0.16
+Widget. Gumb za govor in naslednji zapisi na domačem zaslonu.
 Zapiski. Poveš, kar imaš v mislih, aplikacija naredi opravila, opomnike in zapiske.
 Opomniki. Rečeš uro in ob njej dobiš obvestilo.
-Nov glavni zaslon. Nastavitve diktata so en poteg levo.

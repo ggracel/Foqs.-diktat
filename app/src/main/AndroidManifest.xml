@@ -74,6 +74,19 @@
             android:name=".UpdateLaterReceiver"
             android:exported="false" />
 
+        <!-- Widget na domacem zaslonu: gumb za govor in naslednji zapisi. -->
+        <receiver
+            android:name=".NotesWidget"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false">

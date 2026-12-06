@@ -35,6 +35,9 @@ class OrbView(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val orbR = 88f * d
 
+    /** Brez sija okoli gumba (za sliko v widgetu, kjer bi bil sij odrezan v kvadrat). */
+    var plain = false
+
     var state: Int = IDLE
         set(v) {
             field = v
@@ -238,12 +241,14 @@ class OrbView(ctx: Context) : View(ctx) {
         val cy = height / 2f
 
         // ---- sij okoli gumba
-        c.save()
-        val auraScale = 0.82f + lvl * 0.3f
-        c.scale(auraScale, auraScale, cx, cy)
-        aura.alpha = (255 * (0.5f + lvl * 0.5f)).toInt().coerceIn(0, 255)
-        c.drawCircle(cx, cy, orbR * 1.75f, aura)
-        c.restore()
+        if (!plain) {
+            c.save()
+            val auraScale = 0.82f + lvl * 0.3f
+            c.scale(auraScale, auraScale, cx, cy)
+            aura.alpha = (255 * (0.5f + lvl * 0.5f)).toInt().coerceIn(0, 255)
+            c.drawCircle(cx, cy, orbR * 1.75f, aura)
+            c.restore()
+        }
 
         // ---- krog ob odprtju in ob shranjevanju
         if (ringAt != 0L) {

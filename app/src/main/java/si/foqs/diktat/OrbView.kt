@@ -51,6 +51,11 @@ class OrbView(ctx: Context) : View(ctx) {
     private val px = FloatArray(N)
     private val py = FloatArray(N)
     private val pz = FloatArray(N)
+    // za stanje "Urejam": kot tocke in obroc (zgornji, srednji, spodnji), v katerega se zlozi
+    private val theta = FloatArray(N)
+    private val bandY = FloatArray(N)
+    private val bandR = FloatArray(N)
+    private var morph = 0f
 
     // trenutne vrednosti, ki mehko sledijo ciljnim
     private var rad = 0.5f
@@ -100,6 +105,9 @@ class OrbView(ctx: Context) : View(ctx) {
             px[i] = cos(th) * r
             py[i] = y
             pz[i] = sin(th) * r
+            theta[i] = th
+            bandY[i] = if (y > 0.33f) 0.5f else if (y < -0.33f) -0.5f else 0f
+            bandR[i] = sqrt(1f - bandY[i] * bandY[i])
         }
         isClickable = true
     }
@@ -206,6 +214,7 @@ class OrbView(ctx: Context) : View(ctx) {
             val tSpin: Float
             val tAmp: Float
             val tLvl: Float
+            morph = follow(morph, if (state == PROC) 1f else 0f, k)
             when (state) {
                 LISTEN -> {
                     tLvl = min(1f, Dictation.level * 3.4f)
@@ -215,10 +224,11 @@ class OrbView(ctx: Context) : View(ctx) {
                     tAmp = 0.03f + 0.3f * lvl
                 }
                 PROC -> {
-                    tLvl = 0.25f
-                    tRad = 0.14f
+                    // Urejam: pike se zlozijo v tri obroce, ki krozijo (glej risanje spodaj)
+                    tLvl = 0.22f
+                    tRad = 0.5f
                     tBright = 1f
-                    tSpin = 5f
+                    tSpin = 0.5f
                     tAmp = 0f
                 }
                 else -> {
@@ -276,17 +286,33 @@ class OrbView(ctx: Context) : View(ctx) {
         // ---- krogla iz pik
         val cr = cos(rot)
         val sr = sin(rot)
+        val tiltC = cos(morph * 0.55f)
+        val tiltS = sin(morph * 0.55f)
         for (i in 0 until N) {
             val wob = 1f + amp * (0.55f * sin(i * 1.7f + py[i] * 5f + clock * 5.2f) +
                 0.45f * sin(px[i] * 4f + pz[i] * 3f + clock * 3.1f))
-            val x = px[i] * wob
-            val y = py[i] * wob
-            val z = pz[i] * wob
+            var x = px[i] * wob
+            var y = py[i] * wob
+            var z = pz[i] * wob
+            var shimmer = 1f
+            if (morph > 0.001f) {
+                // obroca zgoraj in spodaj krozita v eno smer, srednji v drugo; po vsakem potuje svetlejsi lok
+                val mid = bandY[i] == 0f
+                val th = theta[i] + morph * clock * (if (mid) 1.4f else -0.9f)
+                x += (cos(th) * bandR[i] - x) * morph
+                y += (bandY[i] - y) * morph
+                z += (sin(th) * bandR[i] - z) * morph
+                val wv = 0.5f + 0.5f * sin(th - clock * (if (mid) -3.2f else 3.2f))
+                shimmer = 1f - morph * (1f - (0.3f + 0.7f * wv * wv))
+            }
             val x1 = x * cr + z * sr
-            val z1 = -x * sr + z * cr
+            val zr = -x * sr + z * cr
+            // med urejanjem je pogled rahlo nagnjen, da so obroci videti kot elipse
+            val y1 = y * tiltC - zr * tiltS
+            val z1 = y * tiltS + zr * tiltC
             val f = 2.8f / (2.8f - z1)
             val dep = ((z1 + 1.3f) / 2.3f).coerceIn(0f, 1.2f)
-            val a = ((0.12f + 0.88f * dep) * bright).coerceIn(0f, 1f)
+            val a = ((0.12f + 0.88f * dep) * bright * shimmer).coerceIn(0f, 1f)
             dot.color = Color.argb(
                 (255 * a).toInt(),
                 (110 + 110 * dep * bright).toInt().coerceIn(0, 255),
@@ -294,8 +320,8 @@ class OrbView(ctx: Context) : View(ctx) {
                 (222 + 25 * dep).toInt().coerceIn(0, 255)
             )
             c.drawCircle(
-                cx + x1 * f * rad * orbR, cy + y * f * rad * orbR,
-                (0.55f + 1.15f * dep) * f * d * (0.8f + bright * 0.35f), dot
+                cx + x1 * f * rad * orbR, cy + y1 * f * rad * orbR,
+                (0.55f + 1.15f * dep) * f * d * (0.8f + bright * 0.35f) * (1f - morph * 0.3f), dot
             )
         }
 

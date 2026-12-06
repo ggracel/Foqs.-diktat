@@ -1,4 +1,4 @@
-0.16
+0.17
+Med urejanjem zapisa se pike v gumbu zložijo v tri obroče, ki krožijo.
 Widget. Gumb za govor in naslednji zapisi na domačem zaslonu.
-Sij za gumbom. Turkizen in vijoličen sij v ozadju, kot v predogledu.
-Zapiski in opomniki. Poveš, kar imaš v mislih, ob uri dobiš obvestilo.
+Sij za gumbom, kot v predogledu.

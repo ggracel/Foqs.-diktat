@@ -40,8 +40,8 @@ class TriggerActivity : Activity() {
                 Intent(this, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } else if (!busy && !force && svc != null && svc.onHomeScreen() && !svc.hasInput()) {
-            // Tap na ikono z domacega zaslona: tam ni kam pisati, zato odpremo nastavitve.
-            openSettings()
+            // Tap na ikono z domacega zaslona: tam ni kam pisati, zato odpremo glavni zaslon z zapiski.
+            openHome()
         } else {
             Dictation.toggle(this)
         }
@@ -50,9 +50,10 @@ class TriggerActivity : Activity() {
         overridePendingTransition(0, 0)
     }
 
-    private fun openSettings() {
+    private fun openHome() {
         startActivity(
-            Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(this, HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         )
     }
 }

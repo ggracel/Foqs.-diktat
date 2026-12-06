@@ -1,3 +1,4 @@
-0.14
-Mikrofon. Pokaže se, ko je izbrano polje za besedilo, zaznava je na novo napisana.
-Nove verzije izveš v nekaj minutah.
+0.15
+Zapiski. Poveš, kar imaš v mislih, aplikacija naredi opravila, opomnike in zapiske.
+Opomniki. Rečeš uro in ob njej dobiš obvestilo.
+Nov glavni zaslon. Nastavitve diktata so en poteg levo.

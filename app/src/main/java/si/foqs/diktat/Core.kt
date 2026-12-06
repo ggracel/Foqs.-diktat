@@ -25,6 +25,14 @@ object Prefs {
     fun lastKb(c: Context): Int = sp(c).getInt("lastKb", -1)
     fun setLastKb(c: Context, v: Int) = sp(c).edit().putInt("lastKb", v).apply()
 
+    /** Zapiski: opomniki z obvestilom, privzeta dolzina ("k", "s", "d") in ura, ce je uporabnik ne pove. */
+    fun reminders(c: Context): Boolean = sp(c).getBoolean("reminders", true)
+    fun setReminders(c: Context, v: Boolean) = sp(c).edit().putBoolean("reminders", v).apply()
+    fun noteLen(c: Context): String = sp(c).getString("noteLen", "s") ?: "s"
+    fun setNoteLen(c: Context, v: String) = sp(c).edit().putString("noteLen", v).apply()
+    fun noteHour(c: Context): Int = sp(c).getInt("noteHour", 9)
+    fun setNoteHour(c: Context, v: Int) = sp(c).edit().putInt("noteHour", v).apply()
+
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 

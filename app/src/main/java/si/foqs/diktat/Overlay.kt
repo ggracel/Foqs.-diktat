@@ -99,8 +99,8 @@ class Overlay(private val svc: DiktatA11yService) {
         refreshBubble()
         bubble?.setActive(s == Dictation.State.LISTENING)
 
-        if (s == Dictation.State.IDLE) {
-            shownState = s
+        if (s == Dictation.State.IDLE || (Dictation.capture != null && s != Dictation.State.ERROR)) {
+            shownState = Dictation.State.IDLE
             removePill(true)
             return
         }

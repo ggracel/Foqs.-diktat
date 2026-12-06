@@ -20,7 +20,9 @@ import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -125,6 +127,26 @@ class SettingsActivity : Activity() {
         }
         setContentView(scroll)
 
+        // Prisli smo z glavnega zaslona (poteg levo): poteg desno ali tap na Zapiski pelje nazaj.
+        fromHome = intent?.getBooleanExtra(HomeActivity.EXTRA_FROM_HOME, false) == true
+        if (fromHome) {
+            root.addView(txt("\u2039  Zapiski", 14.5f, teal, true).apply {
+                setPadding(0, 0, dp(16f), dp(14f))
+                setOnClickListener { finish() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                    if (e1 == null || downOnSeek) return false
+                    val dx = e2.x - e1.x
+                    val dy = e2.y - e1.y
+                    if (dx > dp(70f) && Math.abs(dx) > Math.abs(dy) * 1.5f && velocityX > 600f) {
+                        finish()
+                        return true
+                    }
+                    return false
+                }
+            })
+        }
         root.addView(txt("foqs. diktat", 24f, Color.WHITE, true))
         root.addView(txt("Pritisneš gumb, poveš, tekst je v sporočilu.", 14.5f, mut, false), gap(4f))
 
@@ -323,6 +345,24 @@ class SettingsActivity : Activity() {
         col.addView(toggle("Vibracija", "Enkrat na začetku, dvakrat na koncu.", Prefs.haptics(this)) {
             Prefs.setHaptics(this, it)
         }, gap(8f))
+
+        // --- zapiski (glavni zaslon z gumbom): svoj, jasno locen razdelek
+        col.addView(section("Zapiski"), gap(28f))
+        col.addView(txt("Velja za zaslon z gumbom, kjer poveš, kar imaš v mislih.", 12.5f, mut, false), gap(4f))
+        col.addView(toggle("Opomniki", "Obvestilo ob uri, ki jo poveš.", Prefs.reminders(this)) {
+            Prefs.setReminders(this, it)
+            Reminders.rescheduleAll(this)
+        }, gap(8f))
+        val lenKeys = arrayOf("k", "s", "d")
+        col.addView(choiceCard(
+            "Privzeta dolžina zapiska", "Kako podrobno aplikacija pokaže daljše misli.",
+            arrayOf("Kratko", "Srednje", "Dolgo"), lenKeys.indexOf(Prefs.noteLen(this))
+        ) { Prefs.setNoteLen(this, lenKeys[it]) }, gap(8f))
+        val hours = arrayOf(8, 9, 12)
+        col.addView(choiceCard(
+            "Ura, če je ne poveš", "\"Spomni me jutri\" pomeni jutri ob tej uri.",
+            arrayOf("8:00", "9:00", "12:00"), hours.indexOf(Prefs.noteHour(this))
+        ) { Prefs.setNoteHour(this, hours[it]) }, gap(8f))
 
         // --- 4. test
         col.addView(section("4 · Preizkus"), gap(28f))
@@ -864,6 +904,7 @@ class SettingsActivity : Activity() {
             arrayOf("Nihče ne vidi, kaj si povedal", "Ne avtor aplikacije ne kdorkoli drug. Besedilo gre v polje, kamor diktiraš."),
             arrayOf("Zapiše se samo čas", "Strežnik ve le, koliko sekund si govoril ta mesec. Nikoli, kaj."),
             arrayOf("Mikrofon je odprt samo med diktiranjem", "Vklopi se ob pritisku in ugasne takoj, ko končaš."),
+            arrayOf("Zapiski ostanejo na telefonu", "Opravila, opomniki in zapiski so shranjeni samo na tem telefonu. Narek gre za hip skozi jezikovni model, ki mu da naslov in uro. Na naših strežnikih se ne shrani."),
             arrayOf("Slog zapisa je tvoja izbira", "Privzeto je izklopljen. Če vklopiš Pogovorno ali Formalno, gre besedilo za hip skozi jezikovni model, ki ga preoblikuje. Na naših strežnikih se ne shrani."),
             arrayOf("Zaslona ne beremo", "Dovoljenje za dostopnost se uporabi samo za vpis besedila in prikaz kapsule.")
         )
@@ -1096,6 +1137,66 @@ class SettingsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- gradniki
+
+    /** Kartica z naslovom in tremi izbirami, od katerih je ena oznacena. */
+    private fun choiceCard(title: String, sub: String, labels: Array<String>, selected: Int, onPick: (Int) -> Unit): View {
+        val c = card()
+        c.addView(txt(title, 15f, Color.WHITE, true))
+        c.addView(txt(sub, 12.5f, mut, false), gap(3f))
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = box(0xFF141112.toInt(), line)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        val views = ArrayList<TextView>()
+        var cur = if (selected < 0) 1 else selected
+        for (i in labels.indices) {
+            val t = tabButton(labels[i]) {
+                cur = i
+                for (j in views.indices) styleTab(views[j], j == cur)
+                onPick(i)
+            }
+            t.textSize = 13.5f
+            views.add(t)
+            seg.addView(t, LinearLayout.LayoutParams(0, dp(40f), 1f))
+        }
+        for (j in views.indices) styleTab(views[j], j == cur)
+        c.addView(seg, gap(12f))
+        return c
+    }
+
+    private var fromHome = false
+    private var swipe: GestureDetector? = null
+    private var downOnSeek = false
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (fromHome) {
+            // Drsnik za premor se vlece vodoravno: tam potega desno ne stejemo kot "nazaj".
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                downOnSeek = hitsSeekBar(window.decorView, ev.rawX.toInt(), ev.rawY.toInt())
+            }
+            swipe?.onTouchEvent(ev)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun hitsSeekBar(v: View, x: Int, y: Int): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        if (v is SeekBar) {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            return x >= loc[0] && x <= loc[0] + v.width && y >= loc[1] - dp(14f) && y <= loc[1] + v.height + dp(14f)
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) if (hitsSeekBar(v.getChildAt(i), x, y)) return true
+        }
+        return false
+    }
+
+    override fun finish() {
+        super.finish()
+        if (fromHome) overridePendingTransition(R.anim.in_left, R.anim.out_right)
+    }
 
     private fun gap(top: Float): LinearLayout.LayoutParams {
         val lp = LinearLayout.LayoutParams(

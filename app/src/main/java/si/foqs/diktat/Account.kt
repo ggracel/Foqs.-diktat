@@ -173,10 +173,10 @@ object Account {
     }
 
     /** Klic edge funkcije diktat. Vrne (koda, odgovor). Koda 0: ni povezave ali ni prijave. */
-    private fun call(c: Context, body: JSONObject): Pair<Int, JSONObject> {
+    private fun call(c: Context, body: JSONObject, fn: String = "diktat"): Pair<Int, JSONObject> {
         val token = accessToken(c) ?: return Pair(0, JSONObject())
         return try {
-            val req = Request.Builder().url("$BASE/functions/v1/diktat")
+            val req = Request.Builder().url("$BASE/functions/v1/$fn")
                 .header("apikey", ANON)
                 .header("Authorization", "Bearer $token")
                 .post(body.toString().toRequestBody(jsonType))
@@ -315,6 +315,75 @@ object Account {
         val build = o.optInt("latest_build", 0)
         return if (build > 0) Pair(build, o.optString("latest_body", "")) else null
     }
+
+    /**
+     * Iz nareka naredi urejene zapise: naslov, vrsto, datum in uro. Besedilo gre za hip skozi jezikovni
+     * model na strezniku in se tam ne shrani. null: ni prijave, ni povezave ali streznik ni uspel.
+     * Klici izven glavne niti.
+     */
+    fun makeNotes(c: Context, raw: String): List<Note>? {
+        if (!loggedIn(c) || raw.isBlank()) return null
+        val nowCal = java.util.Calendar.getInstance()
+        val now = nowCal.timeInMillis
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+        val days = arrayOf("nedelja", "ponedeljek", "torek", "sreda", "četrtek", "petek", "sobota")
+        val hour = Prefs.noteHour(c)
+        val body = JSONObject().put("text", raw.trim())
+            .put("now", fmt.format(nowCal.time))
+            .put("weekday", days[nowCal.get(java.util.Calendar.DAY_OF_WEEK) - 1])
+            .put("default_time", String.format(java.util.Locale.US, "%02d:00", hour))
+        val (code, o) = call(c, body, "diktat-zapiski")
+        if (code != 200) return null
+        val arr = o.optJSONArray("items") ?: return null
+        val out = ArrayList<Note>()
+        val dateRe = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+        val timeRe = Regex("^(\\d{1,2}):(\\d{2})$")
+        for (i in 0 until arr.length()) {
+            val it = arr.optJSONObject(i) ?: continue
+            val title = str(it, "title")
+            if (title.isEmpty()) continue
+            var type = when (str(it, "type")) {
+                "reminder" -> Notes.REM
+                "task" -> Notes.TASK
+                else -> Notes.NOTE
+            }
+            val dm = dateRe.find(str(it, "date"))
+            val tm = timeRe.find(str(it, "time"))
+            var at = 0L
+            var hasTime = false
+            if (dm != null || tm != null) {
+                val cal = java.util.Calendar.getInstance()
+                if (dm != null) {
+                    cal.set(dm.groupValues[1].toInt(), dm.groupValues[2].toInt() - 1, dm.groupValues[3].toInt())
+                }
+                if (tm != null) {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, tm.groupValues[1].toInt().coerceIn(0, 23))
+                    cal.set(java.util.Calendar.MINUTE, tm.groupValues[2].toInt().coerceIn(0, 59))
+                    hasTime = true
+                } else {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                    cal.set(java.util.Calendar.MINUTE, 0)
+                    hasTime = type == Notes.REM
+                }
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                // ura brez datuma, ki je danes ze mimo, pomeni jutri
+                if (dm == null && cal.timeInMillis <= now) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                at = cal.timeInMillis
+            }
+            if (type == Notes.REM && at == 0L) type = Notes.TASK
+            if (type == Notes.TASK && hasTime) type = Notes.REM
+            out.add(
+                Note(
+                    Notes.newId(), type, title, at, hasTime,
+                    str(it, "short"), str(it, "medium"), str(it, "long"), raw.trim(), false, now
+                )
+            )
+        }
+        return if (out.isEmpty()) null else out
+    }
+
+    private fun str(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "").trim()
 
     /** Lastnik: dnevnik mikrofona na streznik (samo dogodki prikaza, nikoli besedilo). */
     fun sendDiag(c: Context, text: String): Boolean {

@@ -126,7 +126,10 @@ class HomeActivity : Activity() {
 
         // ---- gumb
         orb = OrbView(this)
+        orb.plain = true // sij rise AuraView cez cel zaslon, ne gumb sam
         orb.setOnClickListener { micTap() }
+        val aura = AuraView(this, orb)
+        root.addView(aura, 0, FrameLayout.LayoutParams(-1, -1))
         col.addView(orb, LinearLayout.LayoutParams(dp(310f), dp(310f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         label = txt("Tapni in povej", 15f, mut, false).apply { gravity = Gravity.CENTER }
@@ -220,6 +223,8 @@ class HomeActivity : Activity() {
             orb.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(1100)
                 .setInterpolator(DecelerateInterpolator(2.2f)).start()
             orb.playIntro()
+            aura.alpha = 0f
+            aura.animate().alpha(1f).setDuration(1600).setInterpolator(DecelerateInterpolator(1.6f)).start()
             rise(head, 950L)
             rise(label, 1450L)
         }
@@ -647,6 +652,61 @@ class HomeActivity : Activity() {
             background = round(if (primary) teal else 0x14FFFFFF, 15f)
             setOnClickListener { onTap() }
         }
+}
+
+/**
+ * Sij v ozadju glavnega zaslona: turkizen za gumbom (diha z glasom) in vijolicen spodaj levo.
+ * Risan je cez cel zaslon, zato ni odrezan na okvir gumba.
+ */
+class AuraView(ctx: Context, private val orb: OrbView) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val tealR = 270f * d
+    private val violetR = 210f * d
+    private val teal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.RadialGradient(
+            0f, 0f, tealR,
+            intArrayOf(0x8C46BEC5.toInt(), 0x3346BEC5, 0x0046BEC5), floatArrayOf(0f, 0.45f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    private val violet = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.RadialGradient(
+            0f, 0f, violetR,
+            intArrayOf(0x52566EDC, 0x00566EDC), floatArrayOf(0f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    private val a = IntArray(2)
+    private val b = IntArray(2)
+
+    override fun onDraw(c: Canvas) {
+        // vijolicen sij spodaj levo
+        c.save()
+        c.translate(width * 0.2f, height * 0.78f)
+        c.drawCircle(0f, 0f, violetR, violet)
+        c.restore()
+
+        // turkizen sij tocno za gumbom
+        orb.getLocationInWindow(a)
+        getLocationInWindow(b)
+        val cx = a[0] - b[0] + orb.width / 2f
+        val cy = a[1] - b[1] + orb.height / 2f
+        val lvl = orb.level
+        val s = 0.82f + lvl * 0.3f
+        c.save()
+        c.translate(cx, cy)
+        c.scale(s, s)
+        teal.alpha = (255 * (0.6f + lvl * 0.4f)).toInt().coerceIn(0, 255)
+        c.drawCircle(0f, 0f, tealR, teal)
+        c.restore()
+
+        postInvalidateOnAnimation()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
+    }
 }
 
 /** Krogec za kljukico (opravila in opomniki) ali ploscica s crticami (zapisek). */

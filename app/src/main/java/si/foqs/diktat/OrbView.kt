@@ -38,6 +38,9 @@ class OrbView(ctx: Context) : View(ctx) {
     /** Brez sija okoli gumba (za sliko v widgetu, kjer bi bil sij odrezan v kvadrat). */
     var plain = false
 
+    /** Trenutna glasnost (0 do 1), mehko zglajena. Bere jo sij v ozadju zaslona. */
+    val level: Float get() = lvl
+
     var state: Int = IDLE
         set(v) {
             field = v

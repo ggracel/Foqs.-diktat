@@ -1,4 +1,4 @@
 0.16
 Widget. Gumb za govor in naslednji zapisi na domačem zaslonu.
-Zapiski. Poveš, kar imaš v mislih, aplikacija naredi opravila, opomnike in zapiske.
-Opomniki. Rečeš uro in ob njej dobiš obvestilo.
+Sij za gumbom. Turkizen in vijoličen sij v ozadju, kot v predogledu.
+Zapiski in opomniki. Poveš, kar imaš v mislih, ob uri dobiš obvestilo.

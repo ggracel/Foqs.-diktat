@@ -61,6 +61,13 @@ class DiktatA11yService : AccessibilityService() {
         installCrashLog()
         Diag.log("storitev povezana")
         overlay = Overlay(this).also { it.attach() }
+        try {
+            val f = android.content.IntentFilter()
+            f.addAction(Intent.ACTION_SCREEN_ON)
+            f.addAction(Intent.ACTION_USER_PRESENT)
+            registerReceiver(screenOn, f)
+        } catch (_: Exception) {
+        }
         // Storitev se je ravno zagnala (tudi po posodobitvi): polje je lahko ze izbrano.
         wake("zagon")
         Account.prefetch(this)
@@ -100,6 +107,36 @@ class DiktatA11yService : AccessibilityService() {
     private val scanLock = Any()
     private var scanning = false
 
+    @Volatile private var events = 0
+    @Volatile private var lastPkg = ""
+    private var lastNote = 0L
+
+    /** Za dnevnik: vrste oken na zaslonu in kaj je trenutno izbrano. Brez besedila. */
+    private fun describeScreen(): String {
+        val sb = StringBuilder("okna=")
+        try {
+            for (w in windows) sb.append(w.type).append(if (w.isFocused) "*" else "").append(' ')
+        } catch (e: Exception) {
+            sb.append("napaka ")
+        }
+        try {
+            val n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (n == null) sb.append("fokus=ni")
+            else sb.append("fokus=").append(n.className).append(" urejanje=").append(n.isEditable)
+                .append(" app=").append(n.packageName)
+        } catch (e: Exception) {
+            sb.append("fokus=napaka")
+        }
+        return sb.toString()
+    }
+
+    /** Ko se zaslon prizge ali odklene, pregled spet stece. */
+    private val screenOn = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            wake("zaslon")
+        }
+    }
+
     private var kbMiss = 0
     private var focusMiss = 0
     private var shownKb = -2
@@ -118,10 +155,25 @@ class DiktatA11yService : AccessibilityService() {
             val burst = now < burstUntil
             val active = top >= 0 || focus || imeInput || kbSeen || focusOn
             val awake = try { power?.isInteractive != false } catch (_: Exception) { true }
+
+            // Dnevnik za lastnika: ali dogodki sploh prihajajo in kaj vidimo, ko mikrofona ni.
+            if (now - lastNote > 30_000L) {
+                lastNote = now
+                val ev = events
+                events = 0
+                if (ev > 0 || !active) {
+                    Diag.log("zadnjih 30 s: dogodkov=" + ev + " zadnji=" + lastPkg +
+                        (if (active) "" else " | prazno: " + describeScreen()))
+                }
+                Diag.maybeSend(applicationContext)
+            }
+
             synchronized(scanLock) {
-                if (awake && (burst || active)) {
-                    // Hitro po dogodku, zmerno, dokler je mikrofon na zaslonu (da ujamemo konec pisanja).
-                    watch.postDelayed(this, if (burst) 200L else 450L)
+                if (awake) {
+                    // Hitro po dogodku, zmerno, dokler je mikrofon na zaslonu, sicer pocasen stalni pregled.
+                    // Stalni pregled je varovalka: tudi ce sistem dogodka ali signala o vnosu ne poslje,
+                    // mikrofon pride najkasneje v dobri sekundi.
+                    watch.postDelayed(this, if (burst) 200L else if (active) 450L else 1200L)
                 } else {
                     scanning = false
                 }
@@ -201,6 +253,9 @@ class DiktatA11yService : AccessibilityService() {
         // Vsebine dogodka ne beremo. Sluzi samo kot znak, da se je na zaslonu nekaj premaknilo
         // (novo okno, tap v polje), zato je cas, da pogledamo, ali je tipkovnica odprta.
         val t = event?.eventType ?: return
+        events++
+        val pkg = event.packageName
+        if (pkg != null) lastPkg = pkg.toString()
         if (t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             t == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
@@ -241,6 +296,7 @@ class DiktatA11yService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Diag.log("storitev odklopljena")
+        try { unregisterReceiver(screenOn) } catch (_: Exception) {}
         main.removeCallbacks(imeOff)
         watch.removeCallbacksAndMessages(null)
         synchronized(scanLock) { scanning = false }
@@ -286,7 +342,9 @@ class DiktatA11yService : AccessibilityService() {
             } catch (_: Exception) {
             }
         }
-        if (n == null || !n.isEditable) return null
+        if (n == null) return null
+        // Nekatere aplikacije polja ne oznacijo kot urejevalnega: takrat velja ime razreda.
+        if (!n.isEditable && n.className?.toString()?.contains("EditText") != true) return null
         // Svojega testnega polja ne izlocamo, tujih oken pa tudi ne: vpisemo tja, kjer je kurzor.
         return n
     }

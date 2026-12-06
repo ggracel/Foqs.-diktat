@@ -1,4 +1,3 @@
-0.17
-Med urejanjem zapisa se pike v gumbu zložijo v tri obroče, ki krožijo.
-Widget. Gumb za govor in naslednji zapisi na domačem zaslonu.
-Sij za gumbom, kot v predogledu.
+0.18
+Mikrofon ob tipkovnici. Dodan stalen pregled, da se pokaže tudi, ko sistem ne javi tipkanja.
+Med urejanjem zapisa se pike v gumbu zložijo v tri obroče.

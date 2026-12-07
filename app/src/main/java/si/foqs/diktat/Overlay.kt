@@ -484,6 +484,7 @@ class Overlay(private val svc: DiktatA11yService) {
                     moved = false
                     longFired = false
                     main.postDelayed(longPress, 550)
+                    Diag.log("dotik mikrofona")
                     b.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -524,6 +525,17 @@ class Overlay(private val svc: DiktatA11yService) {
         bubbleLp = lp
         Diag.log("mikrofon POKAZAN na " + lp.x + "," + lp.y + " (tipkovnica=" + kbTop + " polje=" + inputOn + ")")
         b.setActive(Dictation.state == Dictation.State.LISTENING)
+        // Preverba: ali je gumb po prihodu res na zaslonu. Ce animacija obtici, ga pokazemo na silo.
+        main.postDelayed({
+            if (bubble === b) {
+                val before = b.shownAmount()
+                b.ensureShown()
+                Diag.log(
+                    "preverba: pripet=" + b.isAttachedToWindow + " viden=" + b.isShown + " okno=" + b.windowVisibility +
+                        " velikost=" + b.width + "x" + b.height + " prikaz=" + before
+                )
+            }
+        }, 800)
     }
 
     /** now = true: brez animacije (storitev se ustavlja). Sicer se gumb skrci v piko in sele nato odstrani. */
@@ -624,6 +636,16 @@ class BubbleView(ctx: Context) : View(ctx) {
     fun cancelAnim() {
         anim?.cancel()
         anim = null
+    }
+
+    fun shownAmount(): Float = show
+
+    /** Varovalka: ce animacija prihoda ni stekla do konca, gumb pokazemo v polni velikosti. */
+    fun ensureShown() {
+        if (show < 1f && anim?.isRunning != true) {
+            show = 1f
+            invalidate()
+        }
     }
 
     /** Gumb zraste iz pike (0,34 s, z zamikom 0,06 s, da ga krog prehiti). */

@@ -1,2 +1,3 @@
 0.19
 Widget se zdaj doda na domači zaslon (prej je pisalo, da ga ni mogoče dodati).
+Mikrofon: dodatna preverba, da je gumb po prikazu res viden.

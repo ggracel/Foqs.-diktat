@@ -1,3 +1,2 @@
-0.18
-Mikrofon ob tipkovnici. Dodan stalen pregled, da se pokaže tudi, ko sistem ne javi tipkanja.
-Med urejanjem zapisa se pike v gumbu zložijo v tri obroče.
+0.19
+Widget se zdaj doda na domači zaslon (prej je pisalo, da ga ni mogoče dodati).

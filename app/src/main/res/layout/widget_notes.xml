@@ -49,11 +49,13 @@
         </LinearLayout>
     </LinearLayout>
 
-    <View
+    <!-- Crta mora biti ImageView: navaden View v widgetu ni dovoljen in widget se potem ne doda. -->
+    <ImageView
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="10dp"
         android:layout_marginBottom="3dp"
+        android:importantForAccessibility="no"
         android:background="#24FFFFFF" />
 
     <LinearLayout

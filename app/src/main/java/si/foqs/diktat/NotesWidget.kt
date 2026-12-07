@@ -46,7 +46,7 @@ class NotesWidget : AppWidgetProvider() {
             if (have != null) return have
             return try {
                 val d = c.resources.displayMetrics.density
-                val size = (200f * d).toInt()
+                val size = (110f * d).toInt()
                 val v = OrbView(c)
                 v.plain = true // v widgetu brez sija, sicer bi bil odrezan v kvadrat
                 val spec = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)

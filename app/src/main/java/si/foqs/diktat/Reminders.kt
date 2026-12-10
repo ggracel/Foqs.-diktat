@@ -75,7 +75,7 @@ object Reminders {
             ACT_DONE -> {
                 val n = Notes.find(app, noteId(intent))
                 if (n != null) {
-                    n.done = true
+                    Notes.setDone(n, true)
                     Notes.save(app)
                 }
                 cancel(app, noteId(intent))
@@ -87,7 +87,7 @@ object Reminders {
                 if (n != null) {
                     n.at = System.currentTimeMillis() + 3600000L
                     n.hasTime = true
-                    n.done = false
+                    Notes.setDone(n, false)
                     Notes.save(app)
                     schedule(app, n)
                 }

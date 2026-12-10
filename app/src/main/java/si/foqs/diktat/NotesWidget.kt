@@ -153,7 +153,7 @@ class NotesWidget : AppWidgetProvider() {
             val id = intent.data?.host?.toLongOrNull() ?: 0L
             val n = Notes.find(context, id)
             if (n != null) {
-                n.done = true
+                Notes.setDone(n, true)
                 Notes.save(context) // shranjevanje samo osvezi widget
                 Reminders.cancel(context, id)
             }

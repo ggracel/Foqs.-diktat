@@ -11,6 +11,7 @@ import java.util.Locale
  * En zapis: opravilo, opomnik (ima uro) ali zapisek.
  * at: cas v milisekundah (0 = brez datuma). hasTime: ali je povedana tudi ura.
  * k, s, d: kratka, srednja in dolga oblika besedila. raw: izvirni narek.
+ * doneAt: kdaj je bil odkljukan. Odkljukani ostanejo se 3 dni med opravljenimi, nato se izbrisejo sami.
  */
 class Note(
     val id: Long,
@@ -23,7 +24,8 @@ class Note(
     var d: String,
     val raw: String,
     var done: Boolean,
-    val created: Long
+    val created: Long,
+    var doneAt: Long = 0L
 )
 
 /**
@@ -39,6 +41,34 @@ object Notes {
     private var cache: ArrayList<Note>? = null
     private var cacheFor = ""
     private var seq = 0
+    private var dirty = false
+
+    /** Koliko casa odkljukan zapis ostane med opravljenimi. */
+    const val KEEP_DONE_MS = 3L * 24L * 3600L * 1000L
+
+    /** Odkljuka ali vrne zapis. Vedno prek te funkcije, da se zabelezi cas. */
+    fun setDone(n: Note, v: Boolean) {
+        n.done = v
+        n.doneAt = if (v) System.currentTimeMillis() else 0L
+    }
+
+    /** Izbrise opravljene, starejse od 3 dni. Klice se ob vsakem branju. */
+    private fun purge(c: Context, l: ArrayList<Note>) {
+        val now = System.currentTimeMillis()
+        var changed = dirty
+        val it = l.iterator()
+        while (it.hasNext()) {
+            val n = it.next()
+            if (n.done && n.doneAt > 0L && now - n.doneAt > KEEP_DONE_MS) {
+                it.remove()
+                changed = true
+            }
+        }
+        if (changed) {
+            dirty = false
+            store(c, l)
+        }
+    }
 
     private fun fileName(c: Context): String {
         val who = Account.email(c).trim().lowercase(Locale.ROOT)
@@ -62,12 +92,18 @@ object Notes {
                             o.optLong("id"), o.optString("type", NOTE), o.optString("title"),
                             o.optLong("at"), o.optBoolean("hasTime"),
                             o.optString("k"), o.optString("s"), o.optString("d"), o.optString("raw"),
-                            o.optBoolean("done"), o.optLong("created")
+                            o.optBoolean("done"), o.optLong("created"), o.optLong("doneAt")
                         )
                     )
                 }
             }
         } catch (_: Exception) {
+        }
+        // Zapisi, odkljukani pred to razlicico, nimajo casa: stejemo od zdaj.
+        val now = System.currentTimeMillis()
+        for (n in out) if (n.done && n.doneAt <= 0L) {
+            n.doneAt = now
+            dirty = true
         }
         cache = out
         cacheFor = name
@@ -82,7 +118,7 @@ object Notes {
                     JSONObject().put("id", n.id).put("type", n.type).put("title", n.title)
                         .put("at", n.at).put("hasTime", n.hasTime)
                         .put("k", n.k).put("s", n.s).put("d", n.d).put("raw", n.raw)
-                        .put("done", n.done).put("created", n.created)
+                        .put("done", n.done).put("created", n.created).put("doneAt", n.doneAt)
                 )
             }
             val tmp = File(c.filesDir, fileName(c) + ".tmp")
@@ -101,7 +137,9 @@ object Notes {
 
     /** Vsi zapisi, najnovejsi zgoraj. */
     fun all(c: Context): List<Note> = synchronized(lock) {
-        ArrayList(load(c.applicationContext)).sortedByDescending { it.created * 1000L + (it.id % 100L) }
+        val l = load(c.applicationContext)
+        purge(c.applicationContext, l)
+        ArrayList(l).sortedByDescending { it.created * 1000L + (it.id % 100L) }
     }
 
     fun find(c: Context, id: Long): Note? = synchronized(lock) {

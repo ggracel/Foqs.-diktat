@@ -317,6 +317,16 @@ class Overlay(private val svc: DiktatA11yService) {
         row.translationY = -dp(36f).toFloat()
         row.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(300).setInterpolator(OvershootInterpolator(1.4f)).start()
+        // Varovalka: ce sistem animacijo ustavi, trak vseeno pokazemo.
+        main.postDelayed({
+            if (pill === row && row.alpha < 1f) {
+                row.animate().cancel()
+                row.alpha = 1f
+                row.scaleX = 1f
+                row.scaleY = 1f
+                row.translationY = 0f
+            }
+        }, 380)
     }
 
     private fun removePill(animated: Boolean) {
@@ -339,6 +349,7 @@ class Overlay(private val svc: DiktatA11yService) {
         if (animated && row != null) {
             row.animate().alpha(0f).translationY(-dp(26f).toFloat()).scaleX(0.9f).scaleY(0.9f)
                 .setDuration(190).withEndAction(remove).start()
+            main.postDelayed(remove, 280)
         } else {
             remove.run()
         }
@@ -630,62 +641,87 @@ class BubbleView(ctx: Context) : View(ctx) {
     private var active = false
 
     // Prihod in odhod: 0 = neviden, skrcen v piko; 1 = gumb v polni velikosti.
+    // NAMENOMA brez sistemskih animatorjev: ko aplikacija nima odprtega zaslona, jih sistem lahko ustavi,
+    // gumb pa je potem obtical neviden (aplikacija je mislila, da je pokazan). Zdaj velikost racunamo iz ure,
+    // konec pa vedno potrdi navaden casovnik. Tudi v najslabsem primeru je gumb viden.
     private var show = 1f
-    private var anim: ValueAnimator? = null
+    private var from = 1f
+    private var to = 1f
+    private var t0 = 0L
+    private var dur = 0L
+    private var delay = 0L
+    private val hnd = Handler(Looper.getMainLooper())
+    private var endCb: Runnable? = null
 
     fun cancelAnim() {
-        anim?.cancel()
-        anim = null
+        val e = endCb
+        if (e != null) hnd.removeCallbacks(e)
+        endCb = null
+        dur = 0L
     }
 
-    fun shownAmount(): Float = show
+    private fun current(): Float {
+        if (dur <= 0L) return show
+        val e = android.os.SystemClock.uptimeMillis() - t0 - delay
+        if (e <= 0L) return from
+        if (e >= dur) {
+            show = to
+            dur = 0L
+            return show
+        }
+        val x = e.toFloat() / dur.toFloat()
+        val k = 1f - (1f - x) * (1f - x)
+        return from + (to - from) * k
+    }
 
-    /** Varovalka: ce animacija prihoda ni stekla do konca, gumb pokazemo v polni velikosti. */
+    fun shownAmount(): Float = current()
+
+    /** Varovalka: gumb v polni velikosti, takoj. */
     fun ensureShown() {
-        if (show < 1f && anim?.isRunning != true) {
+        cancelAnim()
+        show = 1f
+        invalidate()
+    }
+
+    /** Gumb zraste (0,34 s). Zacne ze napol viden, da nikoli ne obtici neviden. */
+    fun appear() {
+        cancelAnim()
+        from = 0.45f
+        to = 1f
+        show = 0.45f
+        delay = 60L
+        dur = 340L
+        t0 = android.os.SystemClock.uptimeMillis()
+        invalidate()
+        val e = Runnable {
+            endCb = null
+            dur = 0L
             show = 1f
             invalidate()
         }
+        endCb = e
+        hnd.postDelayed(e, 450L)
     }
 
-    /** Gumb zraste iz pike (0,34 s, z zamikom 0,06 s, da ga krog prehiti). */
-    fun appear() {
-        cancelAnim()
-        show = 0f
-        invalidate()
-        anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 340
-            startDelay = 60
-            interpolator = DecelerateInterpolator(1.8f)
-            addUpdateListener {
-                show = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
-    }
-
-    /** Gumb se skrci v piko (0,22 s), nato klice done. */
+    /** Gumb se skrci v piko (0,22 s), nato klice done. Konec sprozi casovnik, ne animacija. */
     fun vanish(done: () -> Unit) {
+        val cur = current()
         cancelAnim()
-        var finished = false
-        anim = ValueAnimator.ofFloat(show, 0f).apply {
-            duration = 220
-            interpolator = AccelerateInterpolator(1.4f)
-            addUpdateListener {
-                show = it.animatedValue as Float
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!finished) {
-                        finished = true
-                        done()
-                    }
-                }
-            })
-            start()
+        from = cur
+        to = 0f
+        show = cur
+        delay = 0L
+        dur = 220L
+        t0 = android.os.SystemClock.uptimeMillis()
+        invalidate()
+        val e = Runnable {
+            endCb = null
+            dur = 0L
+            show = 0f
+            done()
         }
+        endCb = e
+        hnd.postDelayed(e, 240L)
     }
 
     fun setActive(a: Boolean) {
@@ -702,7 +738,8 @@ class BubbleView(ctx: Context) : View(ctx) {
         val cx = width / 2f
         val cy = height / 2f
         val rad = minOf(cx, cy) - 2f * d
-        val t = show.coerceIn(0f, 1f)
+        val t = current().coerceIn(0f, 1f)
+        if (dur > 0L) postInvalidateOnAnimation()
         if (t <= 0.001f) return
         val animating = t < 0.999f
         if (animating) {
@@ -733,29 +770,22 @@ class RingFx(ctx: Context) : View(ctx) {
         color = TEAL
     }
     private var t = 0f
+    private var t0 = 0L
+    private val hnd = Handler(Looper.getMainLooper())
 
+    /** Krog tece po uri. Okno vedno odstrani casovnik, tudi ce se risanje ustavi. */
     fun play(done: () -> Unit) {
-        var finished = false
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 620
-            interpolator = DecelerateInterpolator(1.6f)
-            addUpdateListener {
-                t = it.animatedValue as Float
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!finished) {
-                        finished = true
-                        done()
-                    }
-                }
-            })
-            start()
-        }
+        t0 = android.os.SystemClock.uptimeMillis()
+        invalidate()
+        hnd.postDelayed({ done() }, 680L)
     }
 
     override fun onDraw(c: Canvas) {
+        if (t0 > 0L) {
+            val x = ((android.os.SystemClock.uptimeMillis() - t0) / 620f).coerceIn(0f, 1f)
+            t = 1f - (1f - x) * (1f - x)
+            if (x < 1f) postInvalidateOnAnimation()
+        }
         val base = 22f * d
         val rad = base * (0.4f + 1.35f * t)
         val a = if (t < 0.25f) t / 0.25f * 0.8f else 0.8f * (1f - (t - 0.25f) / 0.75f)

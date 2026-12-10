@@ -77,6 +77,7 @@ class HomeActivity : Activity() {
     private var placed = false
     private var withIntro = false
     private val fresh = HashSet<Long>()
+    private var showDone = false   // ali je razdelek Opravljeno razprt
     private var detail: Dialog? = null
     private val onChange: () -> Unit = { renderState() }
 
@@ -417,8 +418,16 @@ class HomeActivity : Activity() {
             })
             return
         }
+        val openL = all.filter { !it.done }
+        val doneL = all.filter { it.done }.sortedByDescending { it.doneAt }
+        if (openL.isEmpty()) {
+            list.addView(txt("Vse je narejeno. Tapni gumb in povej, kaj je naslednje.", 14f, dim, false).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18f), 0, dp(10f))
+            })
+        }
         var i = 0
-        for (n in all) {
+        for (n in openL) {
             val row = rowView(n)
             list.addView(row)
             if (fresh.contains(n.id)) {
@@ -429,6 +438,60 @@ class HomeActivity : Activity() {
                 i++
             }
         }
+        if (doneL.isEmpty()) return
+        // Opravljeno: zlozen razdelek na dnu. Tap ga razpre. Po 3 dneh se zapisi izbrisejo sami.
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(14f), dp(12f), dp(10f))
+            setOnClickListener {
+                showDone = !showDone
+                renderList()
+            }
+        }
+        headRow.addView(txt("Opravljeno (" + doneL.size + ")", 13.5f, mut, true), LinearLayout.LayoutParams(0, -2, 1f))
+        headRow.addView(txt(if (showDone) "Skrij" else "Pokaži", 13f, teal, true))
+        list.addView(View(this).apply { setBackgroundColor(0x14FFFFFF) },
+            LinearLayout.LayoutParams(-1, dp(1f)).apply { topMargin = dp(8f) })
+        list.addView(headRow)
+        if (!showDone) return
+        list.addView(txt("Izbrišejo se sami po 3 dneh. Tap na kljukico zapis vrne.", 12.5f, dim, false).apply {
+            setPadding(dp(12f), 0, dp(12f), dp(4f))
+        })
+        for (n in doneL) list.addView(rowView(n))
+    }
+
+    /** Kljukica: krogec se napolni, naslov se precrta, vrstica odleti in se zapre. */
+    private fun completeRow(n: Note, row: View, ck: CheckView, title: TextView) {
+        ck.isClickable = false
+        row.isClickable = false
+        Notes.setDone(n, true)
+        Notes.save(this)
+        Reminders.schedule(this, n)
+        Reminders.cancel(this, n.id)
+        ck.playDone()
+        title.setTextColor(dim)
+        title.paintFlags = title.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        main.postDelayed({
+            if (!isFinishing && !isDestroyed && row.parent != null) {
+                row.animate().alpha(0f).translationX(dp(40f).toFloat()).setDuration(240)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
+                    .withEndAction {
+                        val va = android.animation.ValueAnimator.ofInt(row.height, 0)
+                        va.duration = 200
+                        va.addUpdateListener { a ->
+                            val lp = row.layoutParams
+                            if (lp != null) {
+                                lp.height = a.animatedValue as Int
+                                row.layoutParams = lp
+                            }
+                        }
+                        va.start()
+                        // seznam na novo, ko se vrstica zapre (casovnik, da ne visi na animaciji)
+                        main.postDelayed({ if (!isFinishing && !isDestroyed) renderList() }, 230)
+                    }.start()
+            }
+        }, 480)
     }
 
     private fun rowView(n: Note): View {
@@ -439,17 +502,22 @@ class HomeActivity : Activity() {
             setOnClickListener { showDetail(n) }
         }
         val ck = CheckView(this, n.type == Notes.NOTE, n.done)
-        if (n.type != Notes.NOTE) {
-            ck.setOnClickListener {
-                n.done = !n.done
-                Notes.save(this)
-                Reminders.schedule(this, n)
-                renderList()
-            }
-        }
         row.addView(ck, LinearLayout.LayoutParams(dp(26f), dp(26f)))
         val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val title = txt(n.title, 15.5f, if (n.done) dim else if (fresh.contains(n.id)) teal else Color.WHITE, true)
+        if (n.type != Notes.NOTE) {
+            ck.setOnClickListener {
+                if (n.done) {
+                    // vrni med odprte
+                    Notes.setDone(n, false)
+                    Notes.save(this)
+                    Reminders.schedule(this, n)
+                    renderList()
+                } else {
+                    completeRow(n, row, ck, title)
+                }
+            }
+        }
         if (n.done) title.paintFlags = title.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         tx.addView(title)
         tx.addView(txt(Notes.typeLabel(n), 12.5f, mut, false))
@@ -554,7 +622,7 @@ class HomeActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(50f), 1f))
         val right = if (n.type == Notes.NOTE) pill("Zapri", true) { d.dismiss() }
         else pill(if (n.done) "Vrni med odprte" else "Opravljeno", true) {
-            n.done = !n.done
+            Notes.setDone(n, !n.done)
             Notes.save(this)
             Reminders.schedule(this, n)
             if (n.done) Reminders.cancel(this, n.id)
@@ -595,7 +663,7 @@ class HomeActivity : Activity() {
                 n.at = out.timeInMillis
                 n.hasTime = true
                 n.type = Notes.REM
-                n.done = false
+                Notes.setDone(n, false)
                 Notes.save(this)
                 Reminders.schedule(this, n)
                 renderList()
@@ -710,7 +778,23 @@ class AuraView(ctx: Context, private val orb: OrbView) : View(ctx) {
 }
 
 /** Krogec za kljukico (opravila in opomniki) ali ploscica s crticami (zapisek). */
-class CheckView(ctx: Context, private val note: Boolean, private val done: Boolean) : View(ctx) {
+class CheckView(ctx: Context, private val note: Boolean, private var done: Boolean) : View(ctx) {
+    private var prog = 1f
+
+    /** Kljukica se napolni z rahlim odbojem (0,3 s). */
+    fun playDone() {
+        done = true
+        prog = 0f
+        val va = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        va.duration = 300
+        va.interpolator = android.view.animation.OvershootInterpolator(2.2f)
+        va.addUpdateListener { a ->
+            prog = a.animatedValue as Float
+            invalidate()
+        }
+        va.start()
+    }
+
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
@@ -738,6 +822,15 @@ class CheckView(ctx: Context, private val note: Boolean, private val done: Boole
         }
         val rad = minOf(cx, cy) - 1f * d
         if (done) {
+            val k = prog.coerceIn(0f, 1.25f)
+            if (k < 1f) {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 1.6f * d
+                p.color = 0x3DFFFFFF
+                c.drawCircle(cx, cy, rad, p)
+            }
+            c.save()
+            c.scale(k, k, cx, cy)
             p.style = Paint.Style.FILL
             p.color = 0xFF46BEC5.toInt()
             c.drawCircle(cx, cy, rad, p)
@@ -749,6 +842,7 @@ class CheckView(ctx: Context, private val note: Boolean, private val done: Boole
             path.lineTo(cx - 1.3f * d, cy + 3.4f * d)
             path.lineTo(cx + 4.8f * d, cy - 3.2f * d)
             c.drawPath(path, p)
+            c.restore()
         } else {
             p.style = Paint.Style.STROKE
             p.strokeWidth = 1.6f * d

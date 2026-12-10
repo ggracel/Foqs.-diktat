@@ -1,3 +1,5 @@
-0.19
-Widget se zdaj doda na domači zaslon (prej je pisalo, da ga ni mogoče dodati).
-Mikrofon: dodatna preverba, da je gumb po prikazu res viden.
+0.20
+Mikrofon: gumb se ne more več skriti neviden. Popravljeno, da se pokaže brez odpiranja aplikacije.
+Kljukica: opravilo se lepo odkljuka in izgine s seznama. Opravljena najdeš spodaj pod Opravljeno, po 3 dneh se izbrišejo sama.
+Widget se zdaj doda na domači zaslon.
+Glavni zaslon: vedno tap za začetek in tap za konec.

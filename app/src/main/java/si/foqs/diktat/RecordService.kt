@@ -621,6 +621,8 @@ class RecordService : Service() {
      */
     private fun startAutoStop(mySession: Int) {
         if (!Prefs.autoStop(this)) return
+        // Glavni zaslon (zapiski): vedno tap za zacetek in tap za konec, ne glede na stikalo.
+        if (Dictation.capture != null) return
         val pauseMs = (Prefs.autoPause(this) * 1000f).toLong()
         val now = SystemClock.elapsedRealtime()
         lastTextAt = now

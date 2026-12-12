@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    # Mac aplikacija ima svojo gradnjo. Spremembe tam ne smejo narediti nove Android izdaje.
+    paths-ignore:
+      - 'mac/**'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,47 @@
+name: Build Mac
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'mac/**'
+      - '.github/workflows/mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          set -o pipefail
+          bash mac/build.sh "${{ github.run_number }}" 2>&1 | tee build.log
+
+      # Predizdaja (prerelease), da je telefon ne zamenja za posodobitev Android aplikacije.
+      - name: Objavi prenos
+        run: |
+          NOTES="foqs. diktat za Mac, build ${{ github.run_number }}. Razpakiraj in povleci v Aplikacije."
+          if gh release view mac-latest >/dev/null 2>&1; then
+            gh release upload mac-latest mac/build/foqs-diktat-mac.zip --clobber
+            gh release edit mac-latest --prerelease --title "foqs. diktat za Mac (build ${{ github.run_number }})" --notes "$NOTES"
+          else
+            gh release create mac-latest mac/build/foqs-diktat-mac.zip --prerelease --target "$GITHUB_SHA" --title "foqs. diktat za Mac (build ${{ github.run_number }})" --notes "$NOTES"
+          fi
+
+      # Ce gradnja pade, se konec izpisa objavi, da je napaka vidna brez prijave.
+      - name: Dnevnik napake
+        if: failure()
+        run: |
+          { echo '```'; tail -n 70 build.log 2>/dev/null || echo "ni dnevnika"; echo '```'; } > tail.txt
+          if gh release view mac-log >/dev/null 2>&1; then
+            gh release edit mac-log --prerelease --title "Mac build ${{ github.run_number }}: napaka" --notes-file tail.txt
+          else
+            gh release create mac-log --prerelease --target "$GITHUB_SHA" --title "Mac build ${{ github.run_number }}: napaka" --notes-file tail.txt
+          fi

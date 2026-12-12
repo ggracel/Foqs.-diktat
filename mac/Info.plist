@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>foqs. diktat</string>
+    <key>CFBundleDisplayName</key>
+    <string>foqs. diktat</string>
+    <key>CFBundleIdentifier</key>
+    <string>si.foqs.diktat.mac</string>
+    <key>CFBundleExecutable</key>
+    <string>FoqsDiktat</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>foqs. diktat potrebuje mikrofon, da tvoj govor pretvori v besedilo.</string>
+</dict>
+</plist>

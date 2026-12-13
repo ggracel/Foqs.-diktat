@@ -14,12 +14,6 @@ enum K {
     static let model = "stt-rt-v6"
     static let teal = NSColor(srgbRed: 0x46 / 255.0, green: 0xBE / 255.0, blue: 0xC5 / 255.0, alpha: 1)
     static let ink = NSColor(srgbRed: 0x23 / 255.0, green: 0x1F / 255.0, blue: 0x20 / 255.0, alpha: 0.97)
-    // ime, tipka, modifikatorji
-    static let hotkeys: [(String, Int, Int)] = [
-        ("⌃⌥D", kVK_ANSI_D, controlKey | optionKey),
-        ("⌃⌥Space", kVK_Space, controlKey | optionKey),
-        ("F5", kVK_F5, 0)
-    ]
 }
 
 // MARK: - Racun
@@ -512,6 +506,15 @@ final class Dictation: NSObject, URLSessionWebSocketDelegate {
         return secs
     }
 
+    /** Prekine narek brez vpisa (npr. prekratek pritisk v nacinu Drzi). */
+    func cancel() {
+        if state == .idle {
+            return
+        }
+        _ = finish()
+        onChange?()
+    }
+
     private func deliver() {
         if state == .idle {
             return
@@ -694,6 +697,248 @@ final class LoginWindow: NSObject {
     }
 }
 
+// MARK: - Nastavitve (shranjene na tem racunalniku)
+
+enum Cfg {
+    private static let d = UserDefaults.standard
+
+    /** "toggle": pritisni za zacetek in se enkrat za konec. "hold": drzi, dokler govoris. */
+    static var mode: String {
+        get { return d.string(forKey: "mode") ?? "toggle" }
+        set { d.set(newValue, forKey: "mode") }
+    }
+    /** "combo": kombinacija tipk. "ropt": samo desna tipka Option. */
+    static var hkType: String {
+        get { return d.string(forKey: "hkType") ?? "combo" }
+        set { d.set(newValue, forKey: "hkType") }
+    }
+    static var hkCode: Int {
+        get { return d.object(forKey: "hkCode") == nil ? kVK_ANSI_D : d.integer(forKey: "hkCode") }
+        set { d.set(newValue, forKey: "hkCode") }
+    }
+    static var hkMods: Int {
+        get { return d.object(forKey: "hkMods") == nil ? (controlKey | optionKey) : d.integer(forKey: "hkMods") }
+        set { d.set(newValue, forKey: "hkMods") }
+    }
+    static var hkName: String {
+        get { return d.string(forKey: "hkName") ?? "⌃⌥D" }
+        set { d.set(newValue, forKey: "hkName") }
+    }
+    static var style: String {
+        get { return d.string(forKey: "style") ?? "none" }
+        set { d.set(newValue, forKey: "style") }
+    }
+    static var hotLabel: String {
+        return hkType == "ropt" ? "desni ⌥" : hkName
+    }
+}
+
+final class SettingsWindow: NSObject {
+    private var window: NSWindow?
+    private let keyLabel = NSTextField(labelWithString: "")
+    private let recordBtn = NSButton(frame: NSRect(x: 250, y: 286, width: 160, height: 32))
+    private let roptBox = NSButton(checkboxWithTitle: "Namesto kombinacije uporabi samo desno tipko Option (⌥)", target: nil, action: nil)
+    private let modeToggle = NSButton(radioButtonWithTitle: "Pritisni za začetek, pritisni še enkrat za konec", target: nil, action: nil)
+    private let modeHold = NSButton(radioButtonWithTitle: "Drži, dokler govoriš, in spusti za konec", target: nil, action: nil)
+    private let stylePop = NSPopUpButton(frame: NSRect(x: 28, y: 100, width: 250, height: 28), pullsDown: false)
+    private let hint = NSTextField(wrappingLabelWithString: "")
+    private var monitor: Any?
+    private let styles = ["none", "casual", "formal"]
+
+    /** Bliznjica ali nacin sta se spremenila. */
+    var onChange: (() -> Void)?
+    /** true: snemamo novo bliznjico, stara mora biti ta cas izklopljena. */
+    var onRecording: ((Bool) -> Void)?
+
+    private func caption(_ s: String, _ y: CGFloat) -> NSTextField {
+        let t = NSTextField(labelWithString: s)
+        t.frame = NSRect(x: 30, y: y, width: 380, height: 16)
+        t.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        t.textColor = NSColor.secondaryLabelColor
+        return t
+    }
+
+    private func build() {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = "foqs. diktat - nastavitve"
+        w.isReleasedWhenClosed = false
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
+
+        let title = NSTextField(labelWithString: "Nastavitve")
+        title.frame = NSRect(x: 30, y: 352, width: 380, height: 26)
+        title.font = NSFont.systemFont(ofSize: 18, weight: .semibold)
+        v.addSubview(title)
+
+        v.addSubview(caption("Bližnjica za narek", 324))
+        keyLabel.frame = NSRect(x: 30, y: 288, width: 210, height: 28)
+        keyLabel.font = NSFont.systemFont(ofSize: 20, weight: .semibold)
+        v.addSubview(keyLabel)
+
+        recordBtn.title = "Posnemi novo"
+        recordBtn.bezelStyle = .rounded
+        recordBtn.target = self
+        recordBtn.action = #selector(toggleRecord)
+        v.addSubview(recordBtn)
+
+        roptBox.frame = NSRect(x: 28, y: 256, width: 390, height: 20)
+        roptBox.target = self
+        roptBox.action = #selector(pickRopt)
+        v.addSubview(roptBox)
+
+        v.addSubview(caption("Način", 222))
+        modeToggle.frame = NSRect(x: 28, y: 194, width: 390, height: 20)
+        modeToggle.target = self
+        modeToggle.action = #selector(pickMode(_:))
+        v.addSubview(modeToggle)
+        modeHold.frame = NSRect(x: 28, y: 170, width: 390, height: 20)
+        modeHold.target = self
+        modeHold.action = #selector(pickMode(_:))
+        v.addSubview(modeHold)
+
+        v.addSubview(caption("Slog zapisa", 136))
+        stylePop.addItems(withTitles: ["Brez (surov prepis)", "Pogovorno", "Formalno"])
+        stylePop.target = self
+        stylePop.action = #selector(pickStyle)
+        v.addSubview(stylePop)
+
+        hint.frame = NSRect(x: 30, y: 18, width: 380, height: 66)
+        hint.font = NSFont.systemFont(ofSize: 11.5)
+        hint.textColor = NSColor.secondaryLabelColor
+        v.addSubview(hint)
+
+        w.contentView = v
+        window = w
+    }
+
+    private func defaultHint() -> String {
+        return "Kombinacija mora imeti vsaj eno od tipk ⌃ ⌥ ⌘, lahko pa je tudi sama tipka F (npr. F5). Desna tipka Option deluje šele, ko aplikaciji dovoliš Dostopnost."
+    }
+
+    private func refresh() {
+        let ropt = Cfg.hkType == "ropt"
+        keyLabel.stringValue = monitor != nil ? "Pritisni tipke ..." : Cfg.hkName
+        keyLabel.textColor = ropt ? NSColor.tertiaryLabelColor : NSColor.labelColor
+        recordBtn.title = monitor != nil ? "Prekliči" : "Posnemi novo"
+        roptBox.state = ropt ? .on : .off
+        modeToggle.state = Cfg.mode == "hold" ? .off : .on
+        modeHold.state = Cfg.mode == "hold" ? .on : .off
+        stylePop.selectItem(at: styles.firstIndex(of: Cfg.style) ?? 0)
+    }
+
+    func show() {
+        if window == nil {
+            build()
+        }
+        hint.stringValue = defaultHint()
+        refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.center()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func pickMode(_ sender: NSButton) {
+        Cfg.mode = (sender === modeHold) ? "hold" : "toggle"
+        refresh()
+        onChange?()
+    }
+
+    @objc private func pickRopt() {
+        Cfg.hkType = roptBox.state == .on ? "ropt" : "combo"
+        refresh()
+        onChange?()
+    }
+
+    @objc private func pickStyle() {
+        let i = stylePop.indexOfSelectedItem
+        if i >= 0 && i < styles.count {
+            Cfg.style = styles[i]
+        }
+    }
+
+    @objc private func toggleRecord() {
+        if monitor != nil {
+            stopRecord()
+            return
+        }
+        onRecording?(true)
+        hint.stringValue = "Pritisni kombinacijo, ki jo želiš. Esc prekliče."
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] e in
+            self?.captured(e)
+            return nil
+        }
+        refresh()
+    }
+
+    private func stopRecord() {
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+        }
+        monitor = nil
+        hint.stringValue = defaultHint()
+        refresh()
+        onRecording?(false)
+    }
+
+    private func captured(_ e: NSEvent) {
+        let code = Int(e.keyCode)
+        if code == kVK_Escape {
+            stopRecord()
+            return
+        }
+        let f = e.modifierFlags
+        var mods = 0
+        var name = ""
+        if f.contains(.control) {
+            mods |= controlKey
+            name += "⌃"
+        }
+        if f.contains(.option) {
+            mods |= optionKey
+            name += "⌥"
+        }
+        if f.contains(.shift) {
+            mods |= shiftKey
+            name += "⇧"
+        }
+        if f.contains(.command) {
+            mods |= cmdKey
+            name += "⌘"
+        }
+        let fkeys: [Int: String] = [
+            kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
+            kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
+            kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19"
+        ]
+        let isF = fkeys[code] != nil
+        var key = fkeys[code] ?? ""
+        if key.isEmpty {
+            if code == kVK_Space {
+                key = "Space"
+            } else if code == kVK_Return {
+                key = "Return"
+            } else if code == kVK_Tab {
+                key = "Tab"
+            } else {
+                key = (e.charactersIgnoringModifiers ?? "").uppercased()
+            }
+        }
+        if key.isEmpty {
+            return
+        }
+        let strong = (mods & (controlKey | optionKey | cmdKey)) != 0
+        if !strong && !isF {
+            hint.stringValue = "Dodaj vsaj eno od tipk ⌃ ⌥ ⌘, da bližnjica ne moti pisanja. Poskusi še enkrat ali pritisni Esc."
+            return
+        }
+        Cfg.hkCode = code
+        Cfg.hkMods = mods
+        Cfg.hkName = name + key
+        Cfg.hkType = "combo"
+        stopRecord()
+        onChange?()
+    }
+}
+
 // MARK: - Aplikacija
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -704,16 +949,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let dict = Dictation()
     private let hud = Hud()
     private let login = LoginWindow()
-    private let d = UserDefaults.standard
+    private let settings = SettingsWindow()
     private var hotRef: EventHotKeyRef?
     private var askedAx = false
-
-    private var style: String { return d.string(forKey: "style") ?? "none" }
-    private var hotIndex: Int {
-        let i = d.integer(forKey: "hotkey")
-        return (i >= 0 && i < K.hotkeys.count) ? i : 0
-    }
-    private var hotName: String { return K.hotkeys[hotIndex].0 }
+    private var recording = false
+    private var holdStart = Date()
+    private var flagGlobal: Any?
+    private var flagLocal: Any?
+    private var roptDown = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -722,7 +965,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         installHotKeyHandler()
-        registerHotKey()
+        applyHotKey()
 
         dict.onChange = { [weak self] in
             self?.render()
@@ -735,14 +978,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.hud.show("Ni šlo", msg, color: NSColor.systemRed, autoHide: 4)
         }
         login.onDone = { [weak self] in
+            self?.hud.show("Prijavljen", "Bližnjica za narek: " + Cfg.hotLabel, color: K.teal, autoHide: 4)
+        }
+        settings.onChange = { [weak self] in
+            self?.applyHotKey()
+        }
+        settings.onRecording = { [weak self] rec in
             guard let s = self else {
                 return
             }
-            s.hud.show("Prijavljen", "Bližnjica za narek: " + s.hotName, color: K.teal, autoHide: 4)
+            s.recording = rec
+            if rec {
+                s.unregisterHotKey()
+            } else {
+                s.applyHotKey()
+            }
         }
 
         if Account.shared.loggedIn {
-            hud.show("foqs. diktat teče", "Bližnjica za narek: " + hotName, color: K.teal, autoHide: 3.5)
+            hud.show("foqs. diktat teče", "Bližnjica za narek: " + Cfg.hotLabel, color: K.teal, autoHide: 3.5)
         } else {
             login.show()
         }
@@ -774,7 +1028,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch dict.state {
         case .listening:
             setIcon(true)
-            hud.show("Poslušam ... " + hotName + " za konec", tail(dict.liveText), color: NSColor.systemRed, autoHide: 0)
+            let how = Cfg.mode == "hold" ? "spusti za konec" : (Cfg.hotLabel + " za konec")
+            hud.show("Poslušam ... " + how, tail(dict.liveText), color: NSColor.systemRed, autoHide: 0)
         case .finishing:
             setIcon(true)
             hud.show("Zaključujem ...", tail(dict.liveText), color: K.teal, autoHide: 0)
@@ -788,7 +1043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hud.show("Nič nisem slišal", "Poskusi še enkrat.", color: NSColor.systemOrange, autoHide: 2.5)
             return
         }
-        let st = style
+        let st = Cfg.style
         if st == "none" {
             paste(text)
             return
@@ -841,34 +1096,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // ----- bliznjica
 
-    func toggle() {
-        dict.toggle()
+    /** Tipka bliznjice je sla dol (down = true) ali gor. */
+    func hotEvent(_ down: Bool) {
+        if recording {
+            return
+        }
+        if Cfg.mode == "hold" {
+            if down {
+                if dict.state == .idle {
+                    holdStart = Date()
+                    dict.start()
+                }
+            } else if dict.state == .listening {
+                if Date().timeIntervalSince(holdStart) < 0.35 {
+                    // prekratek pritisk: verjetno po nesreci
+                    dict.cancel()
+                    hud.show("Drži tipko, dokler govoriš", "Spusti jo, ko končaš.", color: NSColor.systemOrange, autoHide: 2.2)
+                } else {
+                    dict.stop()
+                }
+            }
+        } else if down {
+            dict.toggle()
+        }
     }
 
     private func installHotKeyHandler() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ -> OSStatus in
+        var specs = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
+        ]
+        InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ -> OSStatus in
+            let down = GetEventKind(ev) == UInt32(kEventHotKeyPressed)
             DispatchQueue.main.async {
-                AppDelegate.shared?.toggle()
+                AppDelegate.shared?.hotEvent(down)
             }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, 2, &specs, nil, nil)
     }
 
-    private func registerHotKey() {
+    private func unregisterHotKey() {
         if let r = hotRef {
             UnregisterEventHotKey(r)
             hotRef = nil
         }
-        let hk = K.hotkeys[hotIndex]
+        if let m = flagGlobal {
+            NSEvent.removeMonitor(m)
+            flagGlobal = nil
+        }
+        if let m = flagLocal {
+            NSEvent.removeMonitor(m)
+            flagLocal = nil
+        }
+        roptDown = false
+    }
+
+    /** Vklopi bliznjico po trenutnih nastavitvah. */
+    private func applyHotKey() {
+        unregisterHotKey()
+        if Cfg.hkType == "ropt" {
+            if !AXIsProcessTrusted() {
+                askAccessibility()
+            }
+            flagGlobal = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] e in
+                self?.flags(e)
+            }
+            flagLocal = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in
+                self?.flags(e)
+                return e
+            }
+            return
+        }
         let id = EventHotKeyID(signature: OSType(0x46514454), id: 1)
         var ref: EventHotKeyRef?
-        let st = RegisterEventHotKey(UInt32(hk.1), UInt32(hk.2), id, GetApplicationEventTarget(), 0, &ref)
+        let st = RegisterEventHotKey(UInt32(Cfg.hkCode), UInt32(Cfg.hkMods), id, GetApplicationEventTarget(), 0, &ref)
         if st == noErr {
             hotRef = ref
         } else {
-            hud.show("Bližnjica " + hk.0 + " je zasedena", "Izberi drugo v meniju ikone.", color: NSColor.systemOrange, autoHide: 5)
+            hud.show("Bližnjica " + Cfg.hkName + " je zasedena", "Izberi drugo: ikona v menijski vrstici - Nastavitve.", color: NSColor.systemOrange, autoHide: 5)
         }
+    }
+
+    /** Desna tipka Option: sistem javi samo spremembo, zato stanje vodimo sami. */
+    private func flags(_ e: NSEvent) {
+        if Int(e.keyCode) != kVK_RightOption {
+            return
+        }
+        let down = e.modifierFlags.contains(.option) && !roptDown
+        if down == roptDown {
+            return
+        }
+        roptDown = down
+        hotEvent(down)
     }
 
     // ----- meni
@@ -888,27 +1207,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.removeAllItems()
         m.autoenablesItems = false
         let busy = dict.state != .idle
-        add(m, (busy ? "Končaj narek" : "Začni narek") + "    " + hotName, #selector(menuToggle))
+        add(m, (busy ? "Končaj narek" : "Začni narek") + "    " + Cfg.hotLabel, #selector(menuToggle))
         m.addItem(NSMenuItem.separator())
 
         let sm = NSMenu()
         sm.autoenablesItems = false
-        add(sm, "Brez (surov prepis)", #selector(pickStyle(_:)), "none", on: style == "none")
-        add(sm, "Pogovorno", #selector(pickStyle(_:)), "casual", on: style == "casual")
-        add(sm, "Formalno", #selector(pickStyle(_:)), "formal", on: style == "formal")
+        add(sm, "Brez (surov prepis)", #selector(pickStyle(_:)), "none", on: Cfg.style == "none")
+        add(sm, "Pogovorno", #selector(pickStyle(_:)), "casual", on: Cfg.style == "casual")
+        add(sm, "Formalno", #selector(pickStyle(_:)), "formal", on: Cfg.style == "formal")
         let si = NSMenuItem(title: "Slog zapisa", action: nil, keyEquivalent: "")
         si.submenu = sm
         m.addItem(si)
 
-        let hm = NSMenu()
-        hm.autoenablesItems = false
-        for (i, hk) in K.hotkeys.enumerated() {
-            add(hm, hk.0, #selector(pickHotKey(_:)), i, on: i == hotIndex)
-        }
-        let hi = NSMenuItem(title: "Bližnjica", action: nil, keyEquivalent: "")
-        hi.submenu = hm
-        m.addItem(hi)
-
+        add(m, "Nastavitve ...", #selector(menuSettings))
         if !AXIsProcessTrusted() {
             add(m, "Dovoli samodejni vpis (Dostopnost) ...", #selector(menuAx))
         }
@@ -926,21 +1237,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuToggle() {
         // meni se mora najprej zapreti, da fokus ostane v aplikaciji, kamor pises
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            self.toggle()
+            self.dict.toggle()
         }
     }
 
     @objc private func pickStyle(_ sender: NSMenuItem) {
         if let s = sender.representedObject as? String {
-            d.set(s, forKey: "style")
+            Cfg.style = s
         }
     }
 
-    @objc private func pickHotKey(_ sender: NSMenuItem) {
-        if let i = sender.representedObject as? Int {
-            d.set(i, forKey: "hotkey")
-            registerHotKey()
-        }
+    @objc private func menuSettings() {
+        settings.show()
     }
 
     @objc private func menuAx() {
@@ -960,7 +1268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
-    /** Glavni meni je potreben samo zato, da v oknu za prijavo delajo Cmd+V, Cmd+C in Cmd+A. */
+    /** Glavni meni je potreben samo zato, da v oknih delajo Cmd+V, Cmd+C in Cmd+A. */
     private func buildMainMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()

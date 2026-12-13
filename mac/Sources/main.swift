@@ -6,6 +6,7 @@ import Cocoa
 import AVFoundation
 import Carbon.HIToolbox
 import ApplicationServices
+import QuartzCore
 
 enum K {
     static let base = "https://cgnihdlprjqpawvpznsw.supabase.co"
@@ -210,6 +211,10 @@ final class Dictation: NSObject, URLSessionWebSocketDelegate {
 
     private(set) var state: State = .idle
     var liveText = ""
+    /** Koliko znakov v liveText je ze dokoncnih. Ostalo se lahko se spremeni. */
+    var finalCount: Int {
+        return finalText.count
+    }
     var onChange: (() -> Void)?
     var onResult: ((String) -> Void)?
     var onFail: ((String) -> Void)?
@@ -536,19 +541,27 @@ final class Dictation: NSObject, URLSessionWebSocketDelegate {
     }
 }
 
-// MARK: - Trak na dnu zaslona
+// MARK: - Trak na dnu zaslona (steklo v slogu macOS)
 
 final class Hud {
     private let panel: NSPanel
-    private let dot = NSView(frame: NSRect(x: 18, y: 26, width: 12, height: 12))
+    private let glass = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 520, height: 88))
+    private let dotHost = NSView(frame: NSRect(x: 12, y: 47, width: 32, height: 32))
+    private let core = CALayer()
+    private let halo = CALayer()
     private let label = NSTextField(labelWithString: "")
-    private let sub = NSTextField(labelWithString: "")
+    private let sub = NSTextField(wrappingLabelWithString: "")
     private var hideWork: DispatchWorkItem?
-    private let w: CGFloat = 440
-    private let h: CGFloat = 64
+    private var pulsing = false
+    private var token = 0
+    private let w: CGFloat = 520
+    private let h: CGFloat = 88
+
+    /** Zaslon, na katerem je okno, v katerega uporabnik pise. Nastavi se ob zacetku nareka. */
+    var pinned: NSScreen?
 
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 64), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 88), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = NSColor.clear
         panel.level = .statusBar
@@ -556,47 +569,182 @@ final class Hud {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.appearance = NSAppearance(named: .vibrantDark)
 
-        let bg = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        bg.wantsLayer = true
-        bg.layer?.backgroundColor = K.ink.cgColor
-        bg.layer?.cornerRadius = 18
-        bg.layer?.borderWidth = 1
-        bg.layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
+        // sistemsko steklo: zamegli in obarva tisto, kar je za trakom
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = 22
+        glass.layer?.masksToBounds = true
+        glass.layer?.borderWidth = 1
+        glass.layer?.borderColor = NSColor(white: 1, alpha: 0.18).cgColor
 
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 6
+        dotHost.wantsLayer = true
+        dotHost.layer?.masksToBounds = false
+        halo.frame = CGRect(x: 10, y: 10, width: 12, height: 12)
+        halo.cornerRadius = 6
+        halo.opacity = 0
+        core.frame = CGRect(x: 10, y: 10, width: 12, height: 12)
+        core.cornerRadius = 6
+        dotHost.layer?.addSublayer(halo)
+        dotHost.layer?.addSublayer(core)
 
-        label.frame = NSRect(x: 40, y: 34, width: w - 58, height: 20)
-        label.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        label.frame = NSRect(x: 48, y: 53, width: w - 68, height: 20)
+        label.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
         label.textColor = NSColor.white
         label.lineBreakMode = .byTruncatingTail
 
-        sub.frame = NSRect(x: 40, y: 11, width: w - 58, height: 18)
-        sub.font = NSFont.systemFont(ofSize: 12)
-        sub.textColor = NSColor(white: 1, alpha: 0.62)
-        sub.lineBreakMode = .byTruncatingHead
+        sub.frame = NSRect(x: 22, y: 10, width: w - 44, height: 38)
+        sub.maximumNumberOfLines = 2
+        sub.wantsLayer = true
+        sub.cell?.wraps = true
+        sub.cell?.truncatesLastVisibleLine = true
 
-        bg.addSubview(dot)
-        bg.addSubview(label)
-        bg.addSubview(sub)
-        panel.contentView = bg
+        glass.addSubview(dotHost)
+        glass.addSubview(label)
+        glass.addSubview(sub)
+        panel.contentView = glass
     }
 
-    func show(_ title: String, _ text: String, color: NSColor, autoHide: Double) {
+    /** Zaslon z oknom, ki ima fokus. Ce se ga ne da ugotoviti, zaslon, kjer je miska. */
+    static func targetScreen() -> NSScreen? {
+        if AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication {
+            let ax = AXUIElementCreateApplication(app.processIdentifier)
+            var winRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &winRef) == .success, let wr = winRef {
+                let win = wr as! AXUIElement
+                var posRef: CFTypeRef?
+                var sizeRef: CFTypeRef?
+                let okP = AXUIElementCopyAttributeValue(win, kAXPositionAttribute as CFString, &posRef) == .success
+                let okS = AXUIElementCopyAttributeValue(win, kAXSizeAttribute as CFString, &sizeRef) == .success
+                if okP && okS, let pr = posRef, let sr = sizeRef {
+                    var p = CGPoint.zero
+                    var s = CGSize.zero
+                    _ = AXValueGetValue(pr as! AXValue, .cgPoint, &p)
+                    _ = AXValueGetValue(sr as! AXValue, .cgSize, &s)
+                    // Dostopnost steje od zgornjega roba glavnega zaslona navzdol, okna pa od spodaj navzgor.
+                    if let primary = NSScreen.screens.first, s.width > 0 {
+                        let c = NSPoint(x: p.x + s.width / 2, y: primary.frame.height - (p.y + s.height / 2))
+                        for sc in NSScreen.screens where sc.frame.contains(c) {
+                            return sc
+                        }
+                    }
+                }
+            }
+        }
+        let m = NSEvent.mouseLocation
+        for sc in NSScreen.screens where sc.frame.contains(m) {
+            return sc
+        }
+        return NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /** Pika: med snemanjem utripa in oddaja krog. */
+    private func setDot(_ color: NSColor, pulse: Bool) {
+        core.backgroundColor = color.cgColor
+        halo.backgroundColor = color.cgColor
+        if pulse == pulsing {
+            return
+        }
+        pulsing = pulse
+        halo.removeAllAnimations()
+        core.removeAllAnimations()
+        if !pulse {
+            return
+        }
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        grow.fromValue = 1.0
+        grow.toValue = 2.6
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.55
+        fade.toValue = 0.0
+        let group = CAAnimationGroup()
+        group.animations = [grow, fade]
+        group.duration = 1.3
+        group.repeatCount = Float.infinity
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        halo.add(group, forKey: "pulse")
+
+        let breath = CABasicAnimation(keyPath: "opacity")
+        breath.fromValue = 1.0
+        breath.toValue = 0.6
+        breath.duration = 0.65
+        breath.autoreverses = true
+        breath.repeatCount = Float.infinity
+        core.add(breath, forKey: "breath")
+    }
+
+    /**
+     * Besedilo v dveh vrsticah: zadnjih priblizno 120 znakov, od zacetka besede.
+     * finalCount: koliko znakov je ze dokoncnih (belih). Ostali so se v nastajanju (bledi). -1: navaden napis.
+     */
+    private func setText(_ text: String, finalCount: Int) {
+        let chars = Array(text)
+        var drop = 0
+        while drop < chars.count && (chars[drop] == " " || chars[drop] == "\n") {
+            drop += 1
+        }
+        var cut = max(drop, chars.count - 120)
+        if cut > drop {
+            while cut < chars.count && chars[cut] != " " {
+                cut += 1
+            }
+            if cut < chars.count {
+                cut += 1
+            }
+        }
+        let prefix = cut > drop ? "… " : ""
+        let shown = prefix + String(chars[cut...])
+        let s = NSMutableAttributedString(string: shown)
+        let all = NSRange(location: 0, length: s.length)
+        s.addAttribute(.font, value: NSFont.systemFont(ofSize: 13.5), range: all)
+        if finalCount < 0 {
+            s.addAttribute(.foregroundColor, value: NSColor(white: 1, alpha: 0.72), range: all)
+        } else {
+            s.addAttribute(.foregroundColor, value: NSColor(white: 1, alpha: 0.45), range: all)
+            let fc = min(max(finalCount, cut), chars.count)
+            let finalPart = prefix + String(chars[cut..<fc])
+            let flen = min((finalPart as NSString).length, s.length)
+            if flen > 0 {
+                s.addAttribute(.foregroundColor, value: NSColor.white, range: NSRange(location: 0, length: flen))
+            }
+        }
+        if sub.attributedStringValue.string != shown {
+            // mehak prehod, da besede ne skacejo
+            let t = CATransition()
+            t.type = .fade
+            t.duration = 0.16
+            sub.layer?.add(t, forKey: "fade")
+        }
+        sub.attributedStringValue = s
+    }
+
+    func show(_ title: String, _ text: String, color: NSColor, autoHide: Double, finalCount: Int = -1, pulse: Bool = false) {
         hideWork?.cancel()
         hideWork = nil
+        token += 1
         label.stringValue = title
-        sub.stringValue = text
-        dot.layer?.backgroundColor = color.cgColor
-        if let s = NSScreen.main ?? NSScreen.screens.first {
+        setText(text, finalCount: finalCount)
+        setDot(color, pulse: pulse)
+        if let s = pinned ?? Hud.targetScreen() {
             let f = s.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: f.midX - w / 2, y: f.minY + 80))
+            panel.setFrameOrigin(NSPoint(x: f.midX - w / 2, y: f.minY + 64))
         }
-        panel.orderFrontRegardless()
+        if panel.isVisible {
+            panel.alphaValue = 1
+        } else {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                self.panel.animator().alphaValue = 1
+            }
+        }
         if autoHide > 0 {
             let work = DispatchWorkItem { [weak self] in
-                self?.panel.orderOut(nil)
+                self?.hide()
             }
             hideWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + autoHide, execute: work)
@@ -606,7 +754,20 @@ final class Hud {
     func hide() {
         hideWork?.cancel()
         hideWork = nil
-        panel.orderOut(nil)
+        if !panel.isVisible {
+            return
+        }
+        setDot(K.teal, pulse: false)
+        let t = token
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.22
+            self.panel.animator().alphaValue = 0
+        }, completionHandler: {
+            // ce se je vmes trak pokazal znova, ga ne skrijemo
+            if t == self.token {
+                self.panel.orderOut(nil)
+            }
+        })
     }
 }
 
@@ -1329,6 +1490,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /** Zacetek nareka: zapomnimo si, ali je v ospredju nase okno. */
     private func begin() {
         inApp = NSApp.isActive
+        // trak gre na zaslon, kjer je okno, v katerega pises
+        hud.pinned = Hud.targetScreen()
         dict.start()
     }
 
@@ -1370,10 +1533,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch dict.state {
         case .listening:
             setIcon(true)
-            hud.show("Poslušam ... " + Cfg.stopLabel, tail(dict.liveText), color: NSColor.systemRed, autoHide: 0)
+            hud.show("Poslušam", dict.liveText, color: NSColor.systemRed, autoHide: 0, finalCount: dict.finalCount, pulse: true)
         case .finishing:
             setIcon(true)
-            hud.show("Zaključujem ...", tail(dict.liveText), color: K.teal, autoHide: 0)
+            hud.show("Zaključujem", dict.liveText, color: K.teal, autoHide: 0, finalCount: dict.finalCount)
         case .idle:
             setIcon(false)
         }

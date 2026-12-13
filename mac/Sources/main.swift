@@ -707,7 +707,7 @@ enum Cfg {
         get { return d.string(forKey: "mode") ?? "toggle" }
         set { d.set(newValue, forKey: "mode") }
     }
-    /** "combo": kombinacija tipk. "ropt": samo desna tipka Option. */
+    /** "combo": kombinacija tipk. "ropt": samo desna tipka Option. "ropt2": dvakrat desna tipka Option. */
     static var hkType: String {
         get { return d.string(forKey: "hkType") ?? "combo" }
         set { d.set(newValue, forKey: "hkType") }
@@ -729,7 +729,24 @@ enum Cfg {
         set { d.set(newValue, forKey: "style") }
     }
     static var hotLabel: String {
+        if hkType == "ropt2" {
+            return "2x desni ⌥"
+        }
         return hkType == "ropt" ? "desni ⌥" : hkName
+    }
+    /** Kako se narek konca, za napis na traku. */
+    static var stopLabel: String {
+        if hkType == "ropt2" {
+            return "desni ⌥ za konec"
+        }
+        return mode == "hold" ? "spusti za konec" : (hotLabel + " za konec")
+    }
+    /** Opis nacina za glavno okno. */
+    static var howLabel: String {
+        if hkType == "ropt2" {
+            return "dvakrat za začetek, enkrat za konec"
+        }
+        return mode == "hold" ? "drži, dokler govoriš" : "pritisni za začetek in konec"
     }
 }
 
@@ -738,9 +755,10 @@ final class SettingsWindow: NSObject {
     private let keyLabel = NSTextField(labelWithString: "")
     private let recordBtn = NSButton(frame: NSRect(x: 250, y: 286, width: 160, height: 32))
     private let roptBox = NSButton(checkboxWithTitle: "Namesto kombinacije uporabi samo desno tipko Option (⌥)", target: nil, action: nil)
+    private let ropt2Box = NSButton(checkboxWithTitle: "Dvakrat hitro pritisni desno tipko Option (⌥) za začetek", target: nil, action: nil)
     private let modeToggle = NSButton(radioButtonWithTitle: "Pritisni za začetek, pritisni še enkrat za konec", target: nil, action: nil)
     private let modeHold = NSButton(radioButtonWithTitle: "Drži, dokler govoriš, in spusti za konec", target: nil, action: nil)
-    private let stylePop = NSPopUpButton(frame: NSRect(x: 28, y: 100, width: 250, height: 28), pullsDown: false)
+    private let stylePop = NSPopUpButton(frame: NSRect(x: 28, y: 76, width: 250, height: 28), pullsDown: false)
     private let hint = NSTextField(wrappingLabelWithString: "")
     private var monitor: Any?
     private let styles = ["none", "casual", "formal"]
@@ -785,23 +803,28 @@ final class SettingsWindow: NSObject {
         roptBox.action = #selector(pickRopt)
         v.addSubview(roptBox)
 
-        v.addSubview(caption("Način", 222))
-        modeToggle.frame = NSRect(x: 28, y: 194, width: 390, height: 20)
+        ropt2Box.frame = NSRect(x: 28, y: 232, width: 390, height: 20)
+        ropt2Box.target = self
+        ropt2Box.action = #selector(pickRopt2)
+        v.addSubview(ropt2Box)
+
+        v.addSubview(caption("Način", 198))
+        modeToggle.frame = NSRect(x: 28, y: 170, width: 390, height: 20)
         modeToggle.target = self
         modeToggle.action = #selector(pickMode(_:))
         v.addSubview(modeToggle)
-        modeHold.frame = NSRect(x: 28, y: 170, width: 390, height: 20)
+        modeHold.frame = NSRect(x: 28, y: 146, width: 390, height: 20)
         modeHold.target = self
         modeHold.action = #selector(pickMode(_:))
         v.addSubview(modeHold)
 
-        v.addSubview(caption("Slog zapisa", 136))
+        v.addSubview(caption("Slog zapisa", 112))
         stylePop.addItems(withTitles: ["Brez (surov prepis)", "Pogovorno", "Formalno"])
         stylePop.target = self
         stylePop.action = #selector(pickStyle)
         v.addSubview(stylePop)
 
-        hint.frame = NSRect(x: 30, y: 18, width: 380, height: 66)
+        hint.frame = NSRect(x: 30, y: 8, width: 380, height: 58)
         hint.font = NSFont.systemFont(ofSize: 11.5)
         hint.textColor = NSColor.secondaryLabelColor
         v.addSubview(hint)
@@ -811,15 +834,19 @@ final class SettingsWindow: NSObject {
     }
 
     private func defaultHint() -> String {
-        return "Kombinacija mora imeti vsaj eno od tipk ⌃ ⌥ ⌘, lahko pa je tudi sama tipka F (npr. F5). Desna tipka Option deluje šele, ko aplikaciji dovoliš Dostopnost."
+        return "Kombinacija mora imeti vsaj eno od tipk ⌃ ⌥ ⌘ ali biti tipka F (npr. F5). Desna tipka Option deluje šele, ko je v glavnem oknu Dostopnost dovoljena."
     }
 
     private func refresh() {
-        let ropt = Cfg.hkType == "ropt"
+        let ropt = Cfg.hkType != "combo"
         keyLabel.stringValue = monitor != nil ? "Pritisni tipke ..." : Cfg.hkName
         keyLabel.textColor = ropt ? NSColor.tertiaryLabelColor : NSColor.labelColor
         recordBtn.title = monitor != nil ? "Prekliči" : "Posnemi novo"
-        roptBox.state = ropt ? .on : .off
+        roptBox.state = Cfg.hkType == "ropt" ? .on : .off
+        ropt2Box.state = Cfg.hkType == "ropt2" ? .on : .off
+        // pri dvojnem pritisku nacin ne velja: dvakrat za zacetek, enkrat za konec
+        modeToggle.isEnabled = Cfg.hkType != "ropt2"
+        modeHold.isEnabled = Cfg.hkType != "ropt2"
         modeToggle.state = Cfg.mode == "hold" ? .off : .on
         modeHold.state = Cfg.mode == "hold" ? .on : .off
         stylePop.selectItem(at: styles.firstIndex(of: Cfg.style) ?? 0)
@@ -844,6 +871,12 @@ final class SettingsWindow: NSObject {
 
     @objc private func pickRopt() {
         Cfg.hkType = roptBox.state == .on ? "ropt" : "combo"
+        refresh()
+        onChange?()
+    }
+
+    @objc private func pickRopt2() {
+        Cfg.hkType = ropt2Box.state == .on ? "ropt2" : "combo"
         refresh()
         onChange?()
     }
@@ -939,6 +972,257 @@ final class SettingsWindow: NSObject {
     }
 }
 
+// MARK: - Glavno okno: gumb, stanje, sprotno besedilo, dovoljenja
+
+final class MainWindow: NSObject {
+    private var window: NSWindow?
+    private let micBtn = NSButton(frame: NSRect(x: 182, y: 440, width: 96, height: 96))
+    private let status = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "")
+    private let account = NSTextField(labelWithString: "")
+    private let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 396, height: 240))
+    private let permMic = NSTextField(labelWithString: "")
+    private let permAx = NSTextField(labelWithString: "")
+    private let permMicBtn = NSButton(frame: NSRect(x: 336, y: 44, width: 100, height: 26))
+    private let permAxBtn = NSButton(frame: NSRect(x: 336, y: 14, width: 100, height: 26))
+    private var timer: Timer?
+
+    var onMic: (() -> Void)?
+    var onSettings: (() -> Void)?
+    var onAskAx: (() -> Void)?
+
+    var isVisible: Bool {
+        return window?.isVisible ?? false
+    }
+
+    private func plainButton(_ title: String, _ frame: NSRect, _ sel: Selector) -> NSButton {
+        let b = NSButton(frame: frame)
+        b.title = title
+        b.bezelStyle = .rounded
+        b.target = self
+        b.action = sel
+        return b
+    }
+
+    private func build() {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = "foqs. diktat"
+        w.isReleasedWhenClosed = false
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.backgroundColor = K.ink
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 600))
+
+        let title = NSTextField(labelWithString: "foqs. diktat")
+        title.frame = NSRect(x: 24, y: 556, width: 200, height: 26)
+        title.font = NSFont.systemFont(ofSize: 19, weight: .bold)
+        title.textColor = NSColor.white
+        v.addSubview(title)
+
+        account.frame = NSRect(x: 200, y: 560, width: 236, height: 16)
+        account.alignment = .right
+        account.font = NSFont.systemFont(ofSize: 11.5)
+        account.textColor = NSColor(white: 1, alpha: 0.5)
+        account.lineBreakMode = .byTruncatingMiddle
+        v.addSubview(account)
+
+        micBtn.title = ""
+        micBtn.isBordered = false
+        micBtn.wantsLayer = true
+        micBtn.layer?.cornerRadius = 48
+        micBtn.layer?.backgroundColor = K.teal.cgColor
+        if let img = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Narek") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 34, weight: .semibold)
+            micBtn.image = img.withSymbolConfiguration(cfg) ?? img
+            micBtn.contentTintColor = NSColor(srgbRed: 0.04, green: 0.17, blue: 0.18, alpha: 1)
+        } else {
+            micBtn.title = "MIC"
+        }
+        micBtn.target = self
+        micBtn.action = #selector(tapMic)
+        v.addSubview(micBtn)
+
+        status.frame = NSRect(x: 24, y: 402, width: 412, height: 22)
+        status.alignment = .center
+        status.font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
+        status.textColor = NSColor.white
+        status.lineBreakMode = .byTruncatingTail
+        v.addSubview(status)
+
+        hint.frame = NSRect(x: 24, y: 380, width: 412, height: 16)
+        hint.alignment = .center
+        hint.font = NSFont.systemFont(ofSize: 11.5)
+        hint.textColor = NSColor(white: 1, alpha: 0.5)
+        v.addSubview(hint)
+
+        let scroll = NSScrollView(frame: NSRect(x: 24, y: 122, width: 412, height: 246))
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 14
+        scroll.layer?.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+        scroll.layer?.borderWidth = 1
+        scroll.layer?.borderColor = NSColor(white: 1, alpha: 0.10).cgColor
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.font = NSFont.systemFont(ofSize: 15)
+        textView.textColor = NSColor.white
+        textView.textContainerInset = NSSize(width: 10, height: 12)
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        scroll.documentView = textView
+        v.addSubview(scroll)
+
+        v.addSubview(plainButton("Kopiraj", NSRect(x: 22, y: 84, width: 96, height: 28), #selector(copyText)))
+        v.addSubview(plainButton("Počisti", NSRect(x: 122, y: 84, width: 96, height: 28), #selector(clearText)))
+        v.addSubview(plainButton("Nastavitve", NSRect(x: 330, y: 84, width: 108, height: 28), #selector(tapSettings)))
+
+        permMic.frame = NSRect(x: 24, y: 48, width: 306, height: 18)
+        permMic.font = NSFont.systemFont(ofSize: 12)
+        v.addSubview(permMic)
+        permAx.frame = NSRect(x: 24, y: 18, width: 306, height: 18)
+        permAx.font = NSFont.systemFont(ofSize: 12)
+        v.addSubview(permAx)
+
+        permMicBtn.title = "Dovoli"
+        permMicBtn.bezelStyle = .rounded
+        permMicBtn.target = self
+        permMicBtn.action = #selector(tapPermMic)
+        v.addSubview(permMicBtn)
+        permAxBtn.title = "Dovoli"
+        permAxBtn.bezelStyle = .rounded
+        permAxBtn.target = self
+        permAxBtn.action = #selector(tapPermAx)
+        v.addSubview(permAxBtn)
+
+        w.contentView = v
+        window = w
+    }
+
+    func show() {
+        if window == nil {
+            build()
+            set(state: .idle, message: nil, isError: false)
+        }
+        refreshInfo()
+        NSApp.activate(ignoringOtherApps: true)
+        if window?.isVisible != true {
+            window?.center()
+        }
+        window?.makeKeyAndOrderFront(nil)
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+                self?.refreshInfo()
+            }
+        }
+    }
+
+    /** Racun, bliznjica in stanje dovoljenj. Klice se ob odprtju in vsaki 2 sekundi. */
+    func refreshInfo() {
+        if window == nil {
+            return
+        }
+        account.stringValue = Account.shared.loggedIn ? Account.shared.email : "Nisi prijavljen"
+        hint.stringValue = "Bližnjica: " + Cfg.hotLabel + "  (" + Cfg.howLabel + ")"
+
+        let ok = NSColor(srgbRed: 0.45, green: 0.85, blue: 0.55, alpha: 1)
+        let bad = NSColor.systemOrange
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio)
+        if mic == .authorized {
+            permMic.stringValue = "✓  Mikrofon je dovoljen"
+            permMic.textColor = ok
+            permMicBtn.isHidden = true
+        } else {
+            permMic.stringValue = mic == .notDetermined ? "Mikrofon še ni dovoljen" : "Mikrofon je zavrnjen v nastavitvah"
+            permMic.textColor = bad
+            permMicBtn.isHidden = false
+        }
+        if AXIsProcessTrusted() {
+            permAx.stringValue = "✓  Samodejni vpis je dovoljen (Dostopnost)"
+            permAx.textColor = ok
+            permAxBtn.isHidden = true
+        } else {
+            permAx.stringValue = "Samodejni vpis ni dovoljen (Dostopnost)"
+            permAx.textColor = bad
+            permAxBtn.isHidden = false
+        }
+    }
+
+    /** message: besedilo pod gumbom. nil pomeni privzeto za to stanje. */
+    func set(state: Dictation.State, message: String?, isError: Bool) {
+        if window == nil {
+            return
+        }
+        var color = K.teal
+        var text = "Pripravljen. Klikni gumb ali uporabi bližnjico."
+        switch state {
+        case .listening:
+            color = NSColor.systemRed
+            text = "Poslušam ..."
+        case .finishing:
+            color = NSColor.systemOrange
+            text = "Zaključujem ..."
+        case .idle:
+            break
+        }
+        micBtn.layer?.backgroundColor = color.cgColor
+        status.stringValue = message ?? text
+        status.textColor = isError ? NSColor.systemRed : NSColor.white
+    }
+
+    func setText(_ s: String) {
+        if window == nil {
+            return
+        }
+        textView.string = s
+        textView.scrollToEndOfDocument(nil)
+    }
+
+    @objc private func tapMic() {
+        onMic?()
+    }
+
+    @objc private func tapSettings() {
+        onSettings?()
+    }
+
+    @objc private func copyText() {
+        let s = textView.string
+        if s.isEmpty {
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(s, forType: .string)
+        status.textColor = NSColor.white
+        status.stringValue = "Kopirano v odložišče."
+    }
+
+    @objc private func clearText() {
+        textView.string = ""
+    }
+
+    @objc private func tapPermMic() {
+        let st = AVCaptureDevice.authorizationStatus(for: .audio)
+        if st == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in
+                DispatchQueue.main.async {
+                    self.refreshInfo()
+                }
+            }
+        } else if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+            NSWorkspace.shared.open(u)
+        }
+    }
+
+    @objc private func tapPermAx() {
+        onAskAx?()
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(u)
+        }
+    }
+}
+
 // MARK: - Aplikacija
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -950,6 +1234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hud = Hud()
     private let login = LoginWindow()
     private let settings = SettingsWindow()
+    private let mainWin = MainWindow()
+    /** Narek je bil sprozen, ko je bilo v ospredju nase okno: besedilo ostane v oknu, ne vpisuje se drugam. */
+    private var inApp = false
     private var hotRef: EventHotKeyRef?
     private var askedAx = false
     private var recording = false
@@ -957,6 +1244,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var flagGlobal: Any?
     private var flagLocal: Any?
     private var roptDown = false
+    private var lastTap = 0.0
+    private var axTrusted = false
+    private var axTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -965,7 +1255,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         installHotKeyHandler()
+        axTrusted = AXIsProcessTrusted()
         applyHotKey()
+        // Ko uporabnik dovoli Dostopnost, bliznjico vklopimo na novo, da desna tipka Option zacne delati takoj.
+        axTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let s = self else {
+                return
+            }
+            let now = AXIsProcessTrusted()
+            if now != s.axTrusted {
+                s.axTrusted = now
+                if !s.recording {
+                    s.applyHotKey()
+                }
+            }
+        }
 
         dict.onChange = { [weak self] in
             self?.render()
@@ -975,10 +1279,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         dict.onFail = { [weak self] msg in
             self?.setIcon(false)
+            self?.mainWin.set(state: .idle, message: "Ni šlo: " + msg, isError: true)
             self?.hud.show("Ni šlo", msg, color: NSColor.systemRed, autoHide: 4)
         }
         login.onDone = { [weak self] in
-            self?.hud.show("Prijavljen", "Bližnjica za narek: " + Cfg.hotLabel, color: K.teal, autoHide: 4)
+            self?.mainWin.show()
+        }
+        mainWin.onMic = { [weak self] in
+            self?.toggleDict()
+        }
+        mainWin.onSettings = { [weak self] in
+            self?.settings.show()
+        }
+        mainWin.onAskAx = { [weak self] in
+            self?.askAccessibility()
         }
         settings.onChange = { [weak self] in
             self?.applyHotKey()
@@ -996,9 +1310,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if Account.shared.loggedIn {
-            hud.show("foqs. diktat teče", "Bližnjica za narek: " + Cfg.hotLabel, color: K.teal, autoHide: 3.5)
+            mainWin.show()
         } else {
             login.show()
+        }
+    }
+
+    /** Klik na ikono v Docku spet odpre okno. */
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if Account.shared.loggedIn {
+            mainWin.show()
+        } else {
+            login.show()
+        }
+        return true
+    }
+
+    /** Zacetek nareka: zapomnimo si, ali je v ospredju nase okno. */
+    private func begin() {
+        inApp = NSApp.isActive
+        dict.start()
+    }
+
+    private func toggleDict() {
+        if dict.state == .idle {
+            begin()
+        } else {
+            dict.toggle()
         }
     }
 
@@ -1025,11 +1363,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func render() {
+        mainWin.set(state: dict.state, message: nil, isError: false)
+        if dict.state != .idle {
+            mainWin.setText(dict.liveText)
+        }
         switch dict.state {
         case .listening:
             setIcon(true)
-            let how = Cfg.mode == "hold" ? "spusti za konec" : (Cfg.hotLabel + " za konec")
-            hud.show("Poslušam ... " + how, tail(dict.liveText), color: NSColor.systemRed, autoHide: 0)
+            hud.show("Poslušam ... " + Cfg.stopLabel, tail(dict.liveText), color: NSColor.systemRed, autoHide: 0)
         case .finishing:
             setIcon(true)
             hud.show("Zaključujem ...", tail(dict.liveText), color: K.teal, autoHide: 0)
@@ -1040,18 +1381,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func got(_ text: String) {
         if text.isEmpty {
+            mainWin.set(state: .idle, message: "Nič nisem slišal. Poskusi še enkrat.", isError: true)
             hud.show("Nič nisem slišal", "Poskusi še enkrat.", color: NSColor.systemOrange, autoHide: 2.5)
             return
         }
         let st = Cfg.style
         if st == "none" {
-            paste(text)
+            finish(text)
             return
         }
+        mainWin.set(state: .idle, message: "Urejam ...", isError: false)
         hud.show("Urejam ...", tail(text), color: K.teal, autoHide: 0)
         Account.shared.restyle(text, style: st) { out in
-            self.paste(out ?? text)
+            self.finish(out ?? text)
         }
+    }
+
+    /** Koncno besedilo: v nasem oknu ostane tam in gre v odlozisce, drugje se vpise na kurzor. */
+    private func finish(_ text: String) {
+        mainWin.setText(text)
+        if inApp {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+            hud.hide()
+            mainWin.set(state: .idle, message: "Končano. Besedilo je tudi v odložišču (⌘V).", isError: false)
+            return
+        }
+        mainWin.set(state: .idle, message: "Končano.", isError: false)
+        paste(text)
     }
 
     /** Besedilo gre v odlozisce in se s Cmd+V vpise tja, kjer je kurzor. Staro odlozisce se vrne. */
@@ -1105,7 +1463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if down {
                 if dict.state == .idle {
                     holdStart = Date()
-                    dict.start()
+                    begin()
                 }
             } else if dict.state == .listening {
                 if Date().timeIntervalSince(holdStart) < 0.35 {
@@ -1117,7 +1475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         } else if down {
-            dict.toggle()
+            toggleDict()
         }
     }
 
@@ -1154,7 +1512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /** Vklopi bliznjico po trenutnih nastavitvah. */
     private func applyHotKey() {
         unregisterHotKey()
-        if Cfg.hkType == "ropt" {
+        if Cfg.hkType != "combo" {
             if !AXIsProcessTrusted() {
                 askAccessibility()
             }
@@ -1187,6 +1545,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         roptDown = down
+        if Cfg.hkType == "ropt2" {
+            // dvakrat hitro za zacetek, en pritisk za konec
+            if !down || recording {
+                return
+            }
+            if dict.state == .listening {
+                lastTap = 0
+                dict.stop()
+                return
+            }
+            let now = Date().timeIntervalSince1970
+            if now - lastTap < 0.45 {
+                lastTap = 0
+                if dict.state == .idle {
+                    begin()
+                }
+            } else {
+                lastTap = now
+            }
+            return
+        }
         hotEvent(down)
     }
 
@@ -1219,6 +1598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         si.submenu = sm
         m.addItem(si)
 
+        add(m, "Odpri okno", #selector(menuOpen))
         add(m, "Nastavitve ...", #selector(menuSettings))
         if !AXIsProcessTrusted() {
             add(m, "Dovoli samodejni vpis (Dostopnost) ...", #selector(menuAx))
@@ -1237,7 +1617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuToggle() {
         // meni se mora najprej zapreti, da fokus ostane v aplikaciji, kamor pises
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            self.dict.toggle()
+            self.toggleDict()
         }
     }
 
@@ -1245,6 +1625,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let s = sender.representedObject as? String {
             Cfg.style = s
         }
+    }
+
+    @objc private func menuOpen() {
+        mainWin.show()
     }
 
     @objc private func menuSettings() {
@@ -1261,6 +1645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func menuSignOut() {
         Account.shared.signOut()
+        mainWin.refreshInfo()
         login.show()
     }
 
@@ -1294,5 +1679,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 app.run()

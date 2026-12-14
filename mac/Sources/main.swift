@@ -913,6 +913,11 @@ enum Cfg {
         get { return d.string(forKey: "style") ?? "none" }
         set { d.set(newValue, forKey: "style") }
     }
+    /** Ikona v Docku. Privzeto vklopljena. */
+    static var dock: Bool {
+        get { return d.object(forKey: "dock") == nil ? true : d.bool(forKey: "dock") }
+        set { d.set(newValue, forKey: "dock") }
+    }
     static var hotLabel: String {
         if hkType == "ropt2" {
             return "2x desni ⌥"
@@ -941,6 +946,7 @@ final class SettingsWindow: NSObject {
     private let recordBtn = NSButton(frame: NSRect(x: 250, y: 286, width: 160, height: 32))
     private let roptBox = NSButton(checkboxWithTitle: "Namesto kombinacije uporabi samo desno tipko Option (⌥)", target: nil, action: nil)
     private let ropt2Box = NSButton(checkboxWithTitle: "Dvakrat hitro pritisni desno tipko Option (⌥) za začetek", target: nil, action: nil)
+    private let dockBox = NSButton(checkboxWithTitle: "Ikona v Docku", target: nil, action: nil)
     private let modeToggle = NSButton(radioButtonWithTitle: "Pritisni za začetek, pritisni še enkrat za konec", target: nil, action: nil)
     private let modeHold = NSButton(radioButtonWithTitle: "Drži, dokler govoriš, in spusti za konec", target: nil, action: nil)
     private let stylePop = NSPopUpButton(frame: NSRect(x: 28, y: 76, width: 250, height: 28), pullsDown: false)
@@ -1009,6 +1015,11 @@ final class SettingsWindow: NSObject {
         stylePop.action = #selector(pickStyle)
         v.addSubview(stylePop)
 
+        dockBox.frame = NSRect(x: 296, y: 80, width: 130, height: 20)
+        dockBox.target = self
+        dockBox.action = #selector(pickDock)
+        v.addSubview(dockBox)
+
         hint.frame = NSRect(x: 30, y: 8, width: 380, height: 58)
         hint.font = NSFont.systemFont(ofSize: 11.5)
         hint.textColor = NSColor.secondaryLabelColor
@@ -1019,7 +1030,7 @@ final class SettingsWindow: NSObject {
     }
 
     private func defaultHint() -> String {
-        return "Kombinacija mora imeti vsaj eno od tipk ⌃ ⌥ ⌘ ali biti tipka F (npr. F5). Desna tipka Option deluje šele, ko je v glavnem oknu Dostopnost dovoljena."
+        return "Kombinacija mora imeti vsaj eno od tipk ⌃ ⌥ ⌘ ali biti tipka F (npr. F5). Desna tipka Option deluje šele, ko je Dostopnost dovoljena. Če se trak ne pokaže nad celozaslonsko aplikacijo, izklopi ikono v Docku."
     }
 
     private func refresh() {
@@ -1029,6 +1040,7 @@ final class SettingsWindow: NSObject {
         recordBtn.title = monitor != nil ? "Prekliči" : "Posnemi novo"
         roptBox.state = Cfg.hkType == "ropt" ? .on : .off
         ropt2Box.state = Cfg.hkType == "ropt2" ? .on : .off
+        dockBox.state = Cfg.dock ? .on : .off
         // pri dvojnem pritisku nacin ne velja: dvakrat za zacetek, enkrat za konec
         modeToggle.isEnabled = Cfg.hkType != "ropt2"
         modeHold.isEnabled = Cfg.hkType != "ropt2"
@@ -1058,6 +1070,14 @@ final class SettingsWindow: NSObject {
         Cfg.hkType = roptBox.state == .on ? "ropt" : "combo"
         refresh()
         onChange?()
+    }
+
+    @objc private func pickDock() {
+        Cfg.dock = dockBox.state == .on
+        NSApp.setActivationPolicy(Cfg.dock ? .regular : .accessory)
+        // okno z nastavitvami naj ostane spredaj tudi po preklopu
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func pickRopt2() {
@@ -2019,5 +2039,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(Cfg.dock ? .regular : .accessory)
 app.run()

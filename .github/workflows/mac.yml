@@ -19,6 +19,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Lasten podpis iz skrivnosti repozitorija. Ce skrivnosti ni, gradnja uporabi zacasen podpis.
+      - name: Pripravi podpis
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MAC_CERT_P12" ]; then
+            echo "Skrivnosti MAC_CERT_P12 ni, podpis bo zacasen."
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/podpis.keychain-db"
+          KP="$(uuidgen)"
+          echo "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          HASH="$(security find-identity -p codesigning "$KC" | grep -o '[0-9A-F]\{40\}' | head -n 1)"
+          if [ -n "$HASH" ]; then
+            echo "SIGN_ID=$HASH" >> "$GITHUB_ENV"
+            echo "SIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
+            echo "Podpis pripravljen."
+          else
+            echo "OPOZORILO: certifikata ni bilo mogoce najti, podpis bo zacasen."
+          fi
+
       - name: Build
         run: |
           set -o pipefail
@@ -27,7 +56,7 @@ jobs:
       # Predizdaja (prerelease), da je telefon ne zamenja za posodobitev Android aplikacije.
       - name: Objavi prenos
         run: |
-          NOTES="foqs. diktat za Mac, build ${{ github.run_number }}. Razpakiraj in povleci v Aplikacije."
+          NOTES="foqs. diktat za Mac, build ${{ github.run_number }}. Podpis: $(cat mac/build/podpis.txt 2>/dev/null || echo neznan). Razpakiraj in povleci v Aplikacije."
           if gh release view mac-latest >/dev/null 2>&1; then
             gh release upload mac-latest mac/build/foqs-diktat-mac.zip --clobber
             gh release edit mac-latest --prerelease --title "foqs. diktat za Mac (build ${{ github.run_number }})" --notes "$NOTES"

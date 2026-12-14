@@ -126,13 +126,13 @@ final class Account {
         }
     }
 
-    func call(_ body: [String: Any], done: @escaping (Int, [String: Any]) -> Void) {
+    func call(_ body: [String: Any], fn: String = "diktat", done: @escaping (Int, [String: Any]) -> Void) {
         token { t in
             guard let t = t else {
                 done(0, [:])
                 return
             }
-            self.post(K.base + "/functions/v1/diktat", bearer: t, body: body, done: done)
+            self.post(K.base + "/functions/v1/" + fn, bearer: t, body: body, done: done)
         }
     }
 
@@ -554,6 +554,8 @@ final class Hud {
     private let sub = NSTextField(wrappingLabelWithString: "")
     private var hideWork: DispatchWorkItem?
     private var pulsing = false
+    private var spinning = false
+    private let spinner = Spin.make(size: 20, color: K.teal, line: 1.8, step: 3.2)
     private var token = 0
     private let w: CGFloat = 520
     private let h: CGFloat = 88
@@ -596,6 +598,9 @@ final class Hud {
         core.cornerRadius = 6
         dotHost.layer?.addSublayer(halo)
         dotHost.layer?.addSublayer(core)
+        spinner.frame = CGRect(x: 6, y: 6, width: 20, height: 20)
+        spinner.isHidden = true
+        dotHost.layer?.addSublayer(spinner)
 
         label.frame = NSRect(x: 48, y: 53, width: w - 68, height: 20)
         label.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
@@ -664,9 +669,16 @@ final class Hud {
     }
 
     /** Pika: med snemanjem utripa in oddaja krog. */
-    private func setDot(_ color: NSColor, pulse: Bool) {
+    private func setDot(_ color: NSColor, pulse: Bool, spin: Bool = false) {
         core.backgroundColor = color.cgColor
         halo.backgroundColor = color.cgColor
+        // med urejanjem piko zamenjajo vrteci obroci
+        if spin != spinning {
+            spinning = spin
+            core.isHidden = spin
+            spinner.isHidden = !spin
+            Spin.run(spinner, on: spin)
+        }
         if pulse == pulsing {
             return
         }
@@ -743,13 +755,13 @@ final class Hud {
         sub.attributedStringValue = s
     }
 
-    func show(_ title: String, _ text: String, color: NSColor, autoHide: Double, finalCount: Int = -1, pulse: Bool = false) {
+    func show(_ title: String, _ text: String, color: NSColor, autoHide: Double, finalCount: Int = -1, pulse: Bool = false, spin: Bool = false) {
         hideWork?.cancel()
         hideWork = nil
         token += 1
         label.stringValue = title
         setText(text, finalCount: finalCount)
-        setDot(color, pulse: pulse)
+        setDot(color, pulse: pulse, spin: spin)
         if let s = pinned ?? Hud.targetScreen() {
             let f = s.visibleFrame
             panel.setFrameOrigin(NSPoint(x: f.midX - w / 2, y: f.minY + 64))
@@ -1177,6 +1189,172 @@ final class SettingsWindow: NSObject {
     }
 }
 
+// MARK: - Zgodovina narekov (24 ur, samo na tem Macu)
+
+final class History {
+    static let shared = History()
+
+    struct Item {
+        let t: Double
+        let text: String
+    }
+
+    private let d = UserDefaults.standard
+    private let keep: Double = 24 * 3600
+    private(set) var items: [Item] = []
+    var onChange: (() -> Void)?
+
+    init() {
+        if let arr = d.array(forKey: "history") as? [[String: Any]] {
+            for o in arr {
+                if let t = o["t"] as? Double, let s = o["s"] as? String {
+                    items.append(Item(t: t, text: s))
+                }
+            }
+        }
+        if purge() {
+            save()
+        }
+    }
+
+    private func save() {
+        var arr: [[String: Any]] = []
+        for it in items {
+            arr.append(["t": it.t, "s": it.text])
+        }
+        d.set(arr, forKey: "history")
+    }
+
+    /** Odstrani vse, kar je starejse od 24 ur. Vrne true, ce je kaj odstranil. */
+    func purge() -> Bool {
+        let cut = Date().timeIntervalSince1970 - keep
+        let n = items.count
+        items = items.filter { $0.t >= cut }
+        if items.count != n {
+            save()
+            return true
+        }
+        return false
+    }
+
+    func add(_ text: String) {
+        _ = purge()
+        items.append(Item(t: Date().timeIntervalSince1970, text: text))
+        if items.count > 400 {
+            items.removeFirst(items.count - 400)
+        }
+        save()
+        onChange?()
+    }
+
+    func clear() {
+        items = []
+        save()
+        onChange?()
+    }
+}
+
+// MARK: - Vrteci obroci (med urejanjem)
+
+enum Spin {
+    private static let durations: [Double] = [1.7, 2.4, 1.2]
+    private static let directions: [Double] = [1, -1, 1]
+
+    /** Trije tanki obroci iz lokov. Vrtenje vklopi run(). */
+    static func make(size: CGFloat, color: NSColor, line: CGFloat, step: CGFloat) -> CALayer {
+        let host = CALayer()
+        host.frame = CGRect(x: 0, y: 0, width: size, height: size)
+        let arcs: [Double] = [3, 2, 3]
+        let alphas: [CGFloat] = [1.0, 0.6, 0.35]
+        for i in 0..<3 {
+            let inset = line / 2 + CGFloat(i) * step
+            let rect = host.bounds.insetBy(dx: inset, dy: inset)
+            if rect.width <= 2 {
+                continue
+            }
+            let ring = CAShapeLayer()
+            ring.frame = host.bounds
+            ring.path = CGPath(ellipseIn: rect, transform: nil)
+            ring.fillColor = nil
+            ring.strokeColor = color.withAlphaComponent(alphas[i]).cgColor
+            ring.lineWidth = line
+            ring.lineCap = .round
+            let c = Double.pi * Double(rect.width)
+            let seg = c / arcs[i]
+            ring.lineDashPattern = [NSNumber(value: seg * 0.58), NSNumber(value: seg * 0.42)]
+            host.addSublayer(ring)
+        }
+        return host
+    }
+
+    static func run(_ host: CALayer, on: Bool) {
+        guard let rings = host.sublayers else {
+            return
+        }
+        for (i, ring) in rings.enumerated() {
+            ring.removeAnimation(forKey: "spin")
+            if !on {
+                continue
+            }
+            let k = i % 3
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = 0.0
+            a.toValue = directions[k] * 2 * Double.pi
+            a.duration = durations[k]
+            a.repeatCount = Float.infinity
+            a.isRemovedOnCompletion = false
+            ring.add(a, forKey: "spin")
+        }
+    }
+}
+
+// MARK: - Stolpci porabe po dnevih
+
+final class BarChart: NSView {
+    var values: [Double] = [] {
+        didSet { needsDisplay = true }
+    }
+    var leftLabel = ""
+    var rightLabel = "danes"
+    var topLabel = ""
+
+    override func draw(_ dirtyRect: NSRect) {
+        let n = values.count
+        if n == 0 {
+            return
+        }
+        let labelH: CGFloat = 18
+        let topH: CGFloat = 18
+        let w = bounds.width
+        let h = bounds.height - labelH - topH
+        let mx = values.max() ?? 0
+        let gap: CGFloat = n > 45 ? 1.5 : (n > 14 ? 3 : 6)
+        let bw = (w - gap * CGFloat(n - 1)) / CGFloat(n)
+        for i in 0..<n {
+            let frac: CGFloat = mx > 0 ? CGFloat(values[i] / mx) : 0
+            let bh = max(2, h * frac)
+            let x = CGFloat(i) * (bw + gap)
+            var color = NSColor(white: 1, alpha: 0.10)
+            if i == n - 1 {
+                color = K.teal
+            } else if values[i] > 0 {
+                color = K.teal.withAlphaComponent(0.55)
+            }
+            color.setFill()
+            let r = min(3, bw / 2)
+            NSBezierPath(roundedRect: NSRect(x: x, y: labelH, width: bw, height: bh), xRadius: r, yRadius: r).fill()
+        }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: NSColor(white: 1, alpha: 0.5)
+        ]
+        (leftLabel as NSString).draw(at: NSPoint(x: 0, y: 1), withAttributes: attrs)
+        let rs = (rightLabel as NSString).size(withAttributes: attrs)
+        (rightLabel as NSString).draw(at: NSPoint(x: w - rs.width, y: 1), withAttributes: attrs)
+        (topLabel as NSString).draw(at: NSPoint(x: 0, y: bounds.height - 15), withAttributes: attrs)
+    }
+}
+
 // MARK: - Posodobitev aplikacije iz GitHuba
 
 final class MacUpdater {
@@ -1299,6 +1477,23 @@ final class MainWindow: NSObject {
     private let updBtn = NSButton(frame: NSRect(x: 222, y: 84, width: 104, height: 28))
     private var newBuild = 0
 
+    private let tabs = NSSegmentedControl(labels: ["Narek", "Zgodovina", "Poraba"], trackingMode: .selectOne, target: nil, action: nil)
+    private let pageMain = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 548))
+    private let pageHist = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 548))
+    private let pageUsage = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 548))
+    private let busyHost = NSView(frame: NSRect(x: 170, y: 428, width: 120, height: 120))
+    private var busySpin: CALayer?
+    private let histView = NSTextView(frame: NSRect(x: 0, y: 0, width: 396, height: 440))
+    private let periodSeg = NSSegmentedControl(labels: ["7 dni", "30 dni", "90 dni"], trackingMode: .selectOne, target: nil, action: nil)
+    private let useBig = NSTextField(labelWithString: "")
+    private let useSub = NSTextField(labelWithString: "")
+    private let useMonth = NSTextField(labelWithString: "")
+    private let chart = BarChart(frame: NSRect(x: 24, y: 214, width: 412, height: 212))
+    private let adminBox = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 172))
+    private let costLabel = NSTextField(labelWithString: "")
+    private let leftLabel = NSTextField(labelWithString: "")
+    private let balField = NSTextField(frame: NSRect(x: 24, y: 80, width: 110, height: 24))
+
     var onMic: (() -> Void)?
     var onSettings: (() -> Void)?
     var onAskAx: (() -> Void)?
@@ -1317,25 +1512,44 @@ final class MainWindow: NSObject {
     }
 
     private func build() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "foqs. diktat (build " + String(MacUpdater.currentBuild) + ")"
         w.isReleasedWhenClosed = false
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = K.ink
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 600))
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 640))
 
         let title = NSTextField(labelWithString: "foqs. diktat")
-        title.frame = NSRect(x: 24, y: 556, width: 200, height: 26)
+        title.frame = NSRect(x: 24, y: 598, width: 200, height: 26)
         title.font = NSFont.systemFont(ofSize: 19, weight: .bold)
         title.textColor = NSColor.white
         v.addSubview(title)
 
-        account.frame = NSRect(x: 200, y: 560, width: 236, height: 16)
+        account.frame = NSRect(x: 200, y: 602, width: 236, height: 16)
         account.alignment = .right
         account.font = NSFont.systemFont(ofSize: 11.5)
         account.textColor = NSColor(white: 1, alpha: 0.5)
         account.lineBreakMode = .byTruncatingMiddle
         v.addSubview(account)
+
+        tabs.frame = NSRect(x: 22, y: 556, width: 416, height: 28)
+        tabs.selectedSegment = 0
+        tabs.target = self
+        tabs.action = #selector(pickTab)
+        v.addSubview(tabs)
+        v.addSubview(pageMain)
+        v.addSubview(pageHist)
+        v.addSubview(pageUsage)
+        pageHist.isHidden = true
+        pageUsage.isHidden = true
+
+        // obroci za gumbom, vidni samo med urejanjem
+        busyHost.wantsLayer = true
+        busyHost.isHidden = true
+        let sp = Spin.make(size: 120, color: K.teal, line: 2.2, step: 5)
+        busyHost.layer?.addSublayer(sp)
+        busySpin = sp
+        pageMain.addSubview(busyHost)
 
         micBtn.title = ""
         micBtn.isBordered = false
@@ -1351,20 +1565,20 @@ final class MainWindow: NSObject {
         }
         micBtn.target = self
         micBtn.action = #selector(tapMic)
-        v.addSubview(micBtn)
+        pageMain.addSubview(micBtn)
 
         status.frame = NSRect(x: 24, y: 402, width: 412, height: 22)
         status.alignment = .center
         status.font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
         status.textColor = NSColor.white
         status.lineBreakMode = .byTruncatingTail
-        v.addSubview(status)
+        pageMain.addSubview(status)
 
         hint.frame = NSRect(x: 24, y: 380, width: 412, height: 16)
         hint.alignment = .center
         hint.font = NSFont.systemFont(ofSize: 11.5)
         hint.textColor = NSColor(white: 1, alpha: 0.5)
-        v.addSubview(hint)
+        pageMain.addSubview(hint)
 
         let scroll = NSScrollView(frame: NSRect(x: 24, y: 122, width: 412, height: 246))
         scroll.hasVerticalScroller = true
@@ -1383,34 +1597,43 @@ final class MainWindow: NSObject {
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
         scroll.documentView = textView
-        v.addSubview(scroll)
+        pageMain.addSubview(scroll)
 
-        v.addSubview(plainButton("Kopiraj", NSRect(x: 22, y: 84, width: 96, height: 28), #selector(copyText)))
-        v.addSubview(plainButton("Počisti", NSRect(x: 122, y: 84, width: 96, height: 28), #selector(clearText)))
-        v.addSubview(plainButton("Nastavitve", NSRect(x: 330, y: 84, width: 108, height: 28), #selector(tapSettings)))
+        pageMain.addSubview(plainButton("Kopiraj", NSRect(x: 22, y: 84, width: 96, height: 28), #selector(copyText)))
+        pageMain.addSubview(plainButton("Počisti", NSRect(x: 122, y: 84, width: 96, height: 28), #selector(clearText)))
+        pageMain.addSubview(plainButton("Nastavitve", NSRect(x: 330, y: 84, width: 108, height: 28), #selector(tapSettings)))
         updBtn.title = "Posodobitve"
         updBtn.bezelStyle = .rounded
         updBtn.target = self
         updBtn.action = #selector(tapUpdate)
-        v.addSubview(updBtn)
+        pageMain.addSubview(updBtn)
 
         permMic.frame = NSRect(x: 24, y: 48, width: 306, height: 18)
         permMic.font = NSFont.systemFont(ofSize: 12)
-        v.addSubview(permMic)
+        pageMain.addSubview(permMic)
         permAx.frame = NSRect(x: 24, y: 18, width: 306, height: 18)
         permAx.font = NSFont.systemFont(ofSize: 12)
-        v.addSubview(permAx)
+        pageMain.addSubview(permAx)
 
         permMicBtn.title = "Dovoli"
         permMicBtn.bezelStyle = .rounded
         permMicBtn.target = self
         permMicBtn.action = #selector(tapPermMic)
-        v.addSubview(permMicBtn)
+        pageMain.addSubview(permMicBtn)
         permAxBtn.title = "Dovoli"
         permAxBtn.bezelStyle = .rounded
         permAxBtn.target = self
         permAxBtn.action = #selector(tapPermAx)
-        v.addSubview(permAxBtn)
+        pageMain.addSubview(permAxBtn)
+
+
+        buildHistory()
+        buildUsage()
+        periodSeg.target = self
+        periodSeg.action = #selector(pickPeriod)
+        History.shared.onChange = { [weak self] in
+            self?.renderHistory()
+        }
 
         w.contentView = v
         window = w
@@ -1456,6 +1679,321 @@ final class MainWindow: NSObject {
         }
     }
 
+    // ---------------------------------------------------------------- zavihki
+
+    @objc private func pickTab() {
+        showTab(tabs.selectedSegment)
+    }
+
+    private func showTab(_ i: Int) {
+        pageMain.isHidden = i != 0
+        pageHist.isHidden = i != 1
+        pageUsage.isHidden = i != 2
+        if i == 1 {
+            renderHistory()
+        }
+        if i == 2 {
+            loadUsage()
+        }
+    }
+
+    /** Obroci okoli gumba, dokler streznik ureja besedilo. */
+    func setBusy(_ on: Bool) {
+        if window == nil {
+            return
+        }
+        busyHost.isHidden = !on
+        if let s = busySpin {
+            Spin.run(s, on: on)
+        }
+    }
+
+    // ---------------------------------------------------------------- zgodovina
+
+    private func buildHistory() {
+        let note = NSTextField(labelWithString: "Zadnjih 24 ur. Shranjeno samo na tem Macu, starejše se izbriše samo.")
+        note.frame = NSRect(x: 24, y: 520, width: 412, height: 16)
+        note.font = NSFont.systemFont(ofSize: 11.5)
+        note.textColor = NSColor(white: 1, alpha: 0.5)
+        pageHist.addSubview(note)
+
+        let scroll = NSScrollView(frame: NSRect(x: 24, y: 62, width: 412, height: 448))
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 14
+        scroll.layer?.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+        scroll.layer?.borderWidth = 1
+        scroll.layer?.borderColor = NSColor(white: 1, alpha: 0.10).cgColor
+        histView.isEditable = false
+        histView.isSelectable = true
+        histView.drawsBackground = false
+        histView.textContainerInset = NSSize(width: 10, height: 12)
+        histView.isVerticallyResizable = true
+        histView.autoresizingMask = [.width]
+        scroll.documentView = histView
+        pageHist.addSubview(scroll)
+
+        pageHist.addSubview(plainButton("Kopiraj zadnje", NSRect(x: 22, y: 20, width: 130, height: 28), #selector(copyLast)))
+        pageHist.addSubview(plainButton("Počisti zgodovino", NSRect(x: 156, y: 20, width: 150, height: 28), #selector(clearHistory)))
+    }
+
+    private func renderHistory() {
+        if window == nil || pageHist.isHidden {
+            return
+        }
+        let out = NSMutableAttributedString()
+        let items = History.shared.items.reversed()
+        if items.isEmpty {
+            out.append(NSAttributedString(string: "V zadnjih 24 urah še ni narekov.", attributes: [
+                .font: NSFont.systemFont(ofSize: 14),
+                .foregroundColor: NSColor(white: 1, alpha: 0.5)
+            ]))
+        }
+        let tf = DateFormatter()
+        tf.dateFormat = "HH:mm"
+        let cal = Calendar.current
+        for it in items {
+            let date = Date(timeIntervalSince1970: it.t)
+            let day = cal.isDateInToday(date) ? "Danes" : "Včeraj"
+            out.append(NSAttributedString(string: day + " " + tf.string(from: date) + "\n", attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .foregroundColor: K.teal
+            ]))
+            out.append(NSAttributedString(string: it.text + "\n\n", attributes: [
+                .font: NSFont.systemFont(ofSize: 14.5),
+                .foregroundColor: NSColor.white
+            ]))
+        }
+        histView.textStorage?.setAttributedString(out)
+    }
+
+    @objc private func copyLast() {
+        guard let last = History.shared.items.last else {
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(last.text, forType: .string)
+    }
+
+    @objc private func clearHistory() {
+        History.shared.clear()
+        renderHistory()
+    }
+
+    // ---------------------------------------------------------------- poraba
+
+    private func smallLabel(_ y: CGFloat, _ size: CGFloat, _ alpha: CGFloat) -> NSTextField {
+        let t = NSTextField(labelWithString: "")
+        t.frame = NSRect(x: 24, y: y, width: 412, height: size + 6)
+        t.font = NSFont.systemFont(ofSize: size)
+        t.textColor = NSColor(white: 1, alpha: alpha)
+        t.lineBreakMode = .byTruncatingTail
+        return t
+    }
+
+    private func buildUsage() {
+        periodSeg.frame = NSRect(x: 22, y: 508, width: 260, height: 26)
+        periodSeg.selectedSegment = 1
+        pageUsage.addSubview(periodSeg)
+
+        useBig.frame = NSRect(x: 24, y: 462, width: 412, height: 32)
+        useBig.font = NSFont.systemFont(ofSize: 25, weight: .bold)
+        useBig.textColor = NSColor.white
+        pageUsage.addSubview(useBig)
+
+        useSub.frame = NSRect(x: 24, y: 440, width: 412, height: 18)
+        useSub.font = NSFont.systemFont(ofSize: 12.5)
+        useSub.textColor = NSColor(white: 1, alpha: 0.6)
+        pageUsage.addSubview(useSub)
+
+        chart.frame = NSRect(x: 24, y: 214, width: 412, height: 212)
+        pageUsage.addSubview(chart)
+
+        useMonth.frame = NSRect(x: 24, y: 182, width: 412, height: 18)
+        useMonth.font = NSFont.systemFont(ofSize: 12.5)
+        useMonth.textColor = NSColor(white: 1, alpha: 0.8)
+        pageUsage.addSubview(useMonth)
+
+        // Spodnji del vidi samo lastnik: ocena stroska in stanje na Soniox racunu.
+        adminBox.frame = NSRect(x: 0, y: 0, width: 460, height: 172)
+        adminBox.isHidden = true
+        let line = NSView(frame: NSRect(x: 24, y: 168, width: 412, height: 1))
+        line.wantsLayer = true
+        line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.10).cgColor
+        adminBox.addSubview(line)
+
+        costLabel.frame = NSRect(x: 24, y: 138, width: 412, height: 18)
+        costLabel.font = NSFont.systemFont(ofSize: 12.5)
+        costLabel.textColor = NSColor(white: 1, alpha: 0.85)
+        adminBox.addSubview(costLabel)
+
+        let cap = NSTextField(labelWithString: "Stanje na Soniox računu v $ (prepiši iz Soniox konzole)")
+        cap.frame = NSRect(x: 24, y: 110, width: 412, height: 16)
+        cap.font = NSFont.systemFont(ofSize: 11.5)
+        cap.textColor = NSColor(white: 1, alpha: 0.5)
+        adminBox.addSubview(cap)
+
+        balField.frame = NSRect(x: 24, y: 80, width: 110, height: 24)
+        balField.placeholderString = "npr. 9,50"
+        adminBox.addSubview(balField)
+        adminBox.addSubview(plainButton("Shrani", NSRect(x: 140, y: 78, width: 86, height: 28), #selector(saveBalance)))
+
+        leftLabel.frame = NSRect(x: 24, y: 50, width: 412, height: 20)
+        leftLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        leftLabel.textColor = K.teal
+        adminBox.addSubview(leftLabel)
+
+        let fine = NSTextField(wrappingLabelWithString: "Ocena: sekunde govora vseh uporabnikov krat 0,12 $ na uro. Soniox stanja ne javlja, zato je pravo stanje samo v Soniox konzoli.")
+        fine.frame = NSRect(x: 24, y: 10, width: 412, height: 32)
+        fine.font = NSFont.systemFont(ofSize: 11)
+        fine.textColor = NSColor(white: 1, alpha: 0.42)
+        adminBox.addSubview(fine)
+        pageUsage.addSubview(adminBox)
+    }
+
+    private func fmtTime(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        if s < 60 {
+            return String(s) + " s"
+        }
+        if s < 3600 {
+            return String(s / 60) + " min"
+        }
+        return String(s / 3600) + " h " + String((s % 3600) / 60) + " min"
+    }
+
+    private func fmtMoney(_ v: Double) -> String {
+        return String(format: v < 1 ? "%.3f" : "%.2f", v).replacingOccurrences(of: ".", with: ",") + " $"
+    }
+
+    private var periodDays: Int {
+        let i = periodSeg.selectedSegment
+        return i == 0 ? 7 : (i == 2 ? 90 : 30)
+    }
+
+    @objc private func pickPeriod() {
+        loadUsage()
+    }
+
+    @objc private func saveBalance() {
+        let raw = balField.stringValue.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        guard let v = Double(raw), v >= 0 else {
+            leftLabel.stringValue = "Vpiši številko, npr. 9,50."
+            return
+        }
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        UserDefaults.standard.set(v, forKey: "balance")
+        UserDefaults.standard.set(df.string(from: Date()), forKey: "balanceDay")
+        loadUsage()
+    }
+
+    /** Poraba pride s streznika: samo sekunde in stevilo narekov po dnevih, s telefona in Maca skupaj. */
+    private func loadUsage() {
+        if window == nil {
+            return
+        }
+        if !Account.shared.loggedIn {
+            useBig.stringValue = "Nisi prijavljen"
+            useSub.stringValue = ""
+            return
+        }
+        let n = periodDays
+        let ud = UserDefaults.standard
+        var body: [String: Any] = ["days": 90]
+        let balDay = ud.string(forKey: "balanceDay") ?? ""
+        if !balDay.isEmpty {
+            body["since"] = balDay
+        }
+        if chart.values.isEmpty {
+            useBig.stringValue = "Nalagam ..."
+            useSub.stringValue = ""
+        }
+        Account.shared.call(body, fn: "diktat-poraba") { [weak self] code, o in
+            guard let s = self else {
+                return
+            }
+            if code != 200 {
+                s.useBig.stringValue = "Porabe ni bilo mogoče naložiti"
+                s.useSub.stringValue = code == 0 ? "Preveri internet." : "Napaka strežnika (" + String(code) + ")."
+                return
+            }
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            let cal = Calendar.current
+            let today = Date()
+
+            func table(_ key: String) -> [String: (Double, Int)] {
+                var t: [String: (Double, Int)] = [:]
+                if let rows = o[key] as? [[String: Any]] {
+                    for r in rows {
+                        if let day = r["day"] as? String {
+                            let sec = (r["seconds"] as? Double) ?? 0
+                            let ses = (r["sessions"] as? Int) ?? 0
+                            t[day] = (sec, ses)
+                        }
+                    }
+                }
+                return t
+            }
+            let mine = table("days")
+            var values: [Double] = []
+            var total = 0.0
+            var sessions = 0
+            for back in stride(from: n - 1, through: 0, by: -1) {
+                let date = cal.date(byAdding: .day, value: -back, to: today) ?? today
+                let v = mine[df.string(from: date)]
+                values.append(v?.0 ?? 0)
+                total += v?.0 ?? 0
+                sessions += v?.1 ?? 0
+            }
+            s.chart.leftLabel = "pred " + String(n - 1) + " dnevi"
+            s.chart.topLabel = "največ v enem dnevu: " + s.fmtTime(values.max() ?? 0)
+            s.chart.values = values
+            s.useBig.stringValue = s.fmtTime(total)
+            s.useSub.stringValue = "govora v zadnjih " + String(n) + " dneh, narekov: " + String(sessions) + ", danes: " + s.fmtTime(values.last ?? 0)
+
+            // ta mesec
+            let monthKey = String(df.string(from: today).prefix(7))
+            var month = 0.0
+            for (day, v) in mine where day.hasPrefix(monthKey) {
+                month += v.0
+            }
+            var mtext = "Ta mesec: " + s.fmtTime(month)
+            if let lim = o["limit_seconds"] as? Double, lim > 0 {
+                mtext += " od " + s.fmtTime(lim)
+            }
+            s.useMonth.stringValue = mtext
+
+            // samo lastnik: strosek in stanje
+            let admin = (o["is_admin"] as? Bool) == true
+            s.adminBox.isHidden = !admin
+            if !admin {
+                return
+            }
+            let all = table("all_days")
+            var allTotal = 0.0
+            for back in 0..<n {
+                let date = cal.date(byAdding: .day, value: -back, to: today) ?? today
+                allTotal += all[df.string(from: date)]?.0 ?? 0
+            }
+            s.costLabel.stringValue = "Vsi uporabniki v " + String(n) + " dneh: " + s.fmtTime(allTotal) + ", ocena stroška " + s.fmtMoney(allTotal / 3600 * 0.12)
+            if ud.object(forKey: "balance") != nil, !balDay.isEmpty {
+                let start = ud.double(forKey: "balance")
+                let since = (o["all_since_seconds"] as? Double) ?? 0
+                let left = max(0, start - since / 3600 * 0.12)
+                s.leftLabel.stringValue = "Ostane približno " + s.fmtMoney(left) + " (okoli " + String(Int(left / 0.12)) + " ur govora)"
+                if s.balField.stringValue.isEmpty {
+                    s.balField.stringValue = String(format: "%.2f", start).replacingOccurrences(of: ".", with: ",")
+                }
+            } else {
+                s.leftLabel.stringValue = "Vpiši stanje in aplikacija bo odštevala porabo."
+            }
+        }
+    }
+
     func show() {
         if window == nil {
             build()
@@ -1479,6 +2017,9 @@ final class MainWindow: NSObject {
     func refreshInfo() {
         if window == nil {
             return
+        }
+        if History.shared.purge() {
+            renderHistory()
         }
         account.stringValue = Account.shared.loggedIn ? Account.shared.email : "Nisi prijavljen"
         hint.stringValue = "Bližnjica: " + Cfg.hotLabel + "  (" + Cfg.howLabel + ")"
@@ -1751,7 +2292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         mainWin.set(state: .idle, message: "Urejam ...", isError: false)
-        hud.show("Urejam ...", tail(text), color: K.teal, autoHide: 0)
+        mainWin.setBusy(true)
+        hud.show("Urejam", tail(text), color: K.teal, autoHide: 0, spin: true)
         Account.shared.restyle(text, style: st) { out in
             self.finish(out ?? text)
         }
@@ -1759,6 +2301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /** Koncno besedilo: v nasem oknu ostane tam in gre v odlozisce, drugje se vpise na kurzor. */
     private func finish(_ text: String) {
+        mainWin.setBusy(false)
+        History.shared.add(text)
         mainWin.setText(text)
         if inApp {
             let pb = NSPasteboard.general

@@ -546,6 +546,7 @@ final class Dictation: NSObject, URLSessionWebSocketDelegate {
 final class Hud {
     private let panel: NSPanel
     private let glass = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 520, height: 88))
+    private let edge = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 88))
     private let dotHost = NSView(frame: NSRect(x: 12, y: 47, width: 32, height: 32))
     private let core = CALayer()
     private let halo = CALayer()
@@ -571,15 +572,20 @@ final class Hud {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.appearance = NSAppearance(named: .vibrantDark)
 
-        // sistemsko steklo: zamegli in obarva tisto, kar je za trakom
+        // Sistemsko steklo: zamegli tisto, kar je za trakom. Oblika pride iz maske, ne iz zaobljene plasti,
+        // sicer v vogalih ostane svetel kvadrat. Steklo je rahlo prosojno, besedilo nad njim pa ne.
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 22
-        glass.layer?.masksToBounds = true
-        glass.layer?.borderWidth = 1
-        glass.layer?.borderColor = NSColor(white: 1, alpha: 0.18).cgColor
+        glass.maskImage = Hud.roundedMask(22)
+        glass.alphaValue = 0.74
+
+        // tanka svetla obroba cez steklo
+        edge.wantsLayer = true
+        edge.layer?.cornerRadius = 22
+        edge.layer?.borderWidth = 1
+        edge.layer?.borderColor = NSColor(white: 1, alpha: 0.22).cgColor
+        edge.layer?.backgroundColor = NSColor(white: 1, alpha: 0.03).cgColor
 
         dotHost.wantsLayer = true
         dotHost.layer?.masksToBounds = false
@@ -602,10 +608,26 @@ final class Hud {
         sub.cell?.wraps = true
         sub.cell?.truncatesLastVisibleLine = true
 
-        glass.addSubview(dotHost)
-        glass.addSubview(label)
-        glass.addSubview(sub)
-        panel.contentView = glass
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        root.addSubview(glass)
+        root.addSubview(edge)
+        root.addSubview(dotHost)
+        root.addSubview(label)
+        root.addSubview(sub)
+        panel.contentView = root
+    }
+
+    /** Raztegljiva maska z zaobljenimi vogali za steklo. */
+    private static func roundedMask(_ radius: CGFloat) -> NSImage {
+        let d = radius * 2 + 1
+        let img = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        img.resizingMode = .stretch
+        return img
     }
 
     /** Zaslon z oknom, ki ima fokus. Ce se ga ne da ugotoviti, zaslon, kjer je miska. */
@@ -732,15 +754,11 @@ final class Hud {
             let f = s.visibleFrame
             panel.setFrameOrigin(NSPoint(x: f.midX - w / 2, y: f.minY + 64))
         }
-        if panel.isVisible {
-            panel.alphaValue = 1
-        } else {
-            panel.alphaValue = 0
+        // Trak pokazemo takoj in v polni vidnosti. Brez animacije prihoda, da nikoli ne obtici neviden.
+        panel.alphaValue = 1
+        if !panel.isVisible {
             panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                self.panel.animator().alphaValue = 1
-            }
+            panel.invalidateShadow()
         }
         if autoHide > 0 {
             let work = DispatchWorkItem { [weak self] in
@@ -768,6 +786,12 @@ final class Hud {
                 self.panel.orderOut(nil)
             }
         })
+        // varovalka, ce se animacija ne izvede
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if t == self.token && self.panel.isVisible {
+                self.panel.orderOut(nil)
+            }
+        }
     }
 }
 
@@ -1133,6 +1157,111 @@ final class SettingsWindow: NSObject {
     }
 }
 
+// MARK: - Posodobitev aplikacije iz GitHuba
+
+final class MacUpdater {
+    private static let api = "https://api.github.com/repos/ggracel/Foqs.-diktat/releases/tags/mac-latest"
+    private static let zip = "https://github.com/ggracel/Foqs.-diktat/releases/download/mac-latest/foqs-diktat-mac.zip"
+
+    static var currentBuild: Int {
+        let s = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+        return Int(s) ?? 0
+    }
+
+    /** Stevilka zadnje gradnje na GitHubu. 0: ni slo. */
+    static func latestBuild(_ done: @escaping (Int) -> Void) {
+        guard let u = URL(string: api) else {
+            done(0)
+            return
+        }
+        var r = URLRequest(url: u)
+        r.timeoutInterval = 12
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        r.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let task = URLSession.shared.dataTask(with: r) { data, _, _ in
+            var n = 0
+            if let data = data, let any = try? JSONSerialization.jsonObject(with: data), let o = any as? [String: Any], let name = o["name"] as? String {
+                // ime izdaje: "foqs. diktat za Mac (build 12)"
+                if let range = name.range(of: "build ") {
+                    let digits = name[range.upperBound...].prefix(while: { $0.isNumber })
+                    n = Int(String(digits)) ?? 0
+                }
+            }
+            DispatchQueue.main.async {
+                done(n)
+            }
+        }
+        task.resume()
+    }
+
+    /** Prenese novo razlicico, zamenja aplikacijo in jo zazene znova. */
+    static func install(progress: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
+        let appPath = Bundle.main.bundlePath
+        let parent = (appPath as NSString).deletingLastPathComponent
+        if !appPath.hasSuffix(".app") || appPath.contains("/AppTranslocation/") || !FileManager.default.isWritableFile(atPath: parent) {
+            fail("Aplikacijo najprej premakni v Applications in jo odpri od tam.")
+            return
+        }
+        guard let u = URL(string: zip) else {
+            fail("Napaka naslova.")
+            return
+        }
+        progress("Prenašam posodobitev ...")
+        var r = URLRequest(url: u)
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        let task = URLSession.shared.downloadTask(with: r) { tmp, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard let tmp = tmp, err == nil, code == 200 else {
+                DispatchQueue.main.async {
+                    fail("Prenos ni uspel. Poskusi znova.")
+                }
+                return
+            }
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("foqs-diktat-update-" + String(Int(Date().timeIntervalSince1970)))
+            var newPath = ""
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let zipFile = dir.appendingPathComponent("app.zip")
+                try fm.moveItem(at: tmp, to: zipFile)
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                p.arguments = ["-x", "-k", zipFile.path, dir.path]
+                try p.run()
+                p.waitUntilExit()
+                let newApp = dir.appendingPathComponent("foqs. diktat.app")
+                if p.terminationStatus == 0 && fm.fileExists(atPath: newApp.path) {
+                    newPath = newApp.path
+                }
+            } catch {
+                newPath = ""
+            }
+            let readyPath = newPath
+            DispatchQueue.main.async {
+                if readyPath.isEmpty {
+                    fail("Posodobitve ni bilo mogoče razpakirati.")
+                    return
+                }
+                progress("Nameščam. Aplikacija se bo zagnala znova ...")
+                // Zamenjavo naredi locen ukaz, ki pocaka, da se aplikacija zapre.
+                let sh = Process()
+                sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+                sh.arguments = ["-c", "sleep 1; rm -rf \"$1\"; mv \"$2\" \"$1\"; open \"$1\"", "sh", appPath, readyPath]
+                do {
+                    try sh.run()
+                } catch {
+                    fail("Namestitev ni uspela.")
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+        task.resume()
+    }
+}
+
 // MARK: - Glavno okno: gumb, stanje, sprotno besedilo, dovoljenja
 
 final class MainWindow: NSObject {
@@ -1147,6 +1276,8 @@ final class MainWindow: NSObject {
     private let permMicBtn = NSButton(frame: NSRect(x: 336, y: 44, width: 100, height: 26))
     private let permAxBtn = NSButton(frame: NSRect(x: 336, y: 14, width: 100, height: 26))
     private var timer: Timer?
+    private let updBtn = NSButton(frame: NSRect(x: 222, y: 84, width: 104, height: 28))
+    private var newBuild = 0
 
     var onMic: (() -> Void)?
     var onSettings: (() -> Void)?
@@ -1167,7 +1298,7 @@ final class MainWindow: NSObject {
 
     private func build() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        w.title = "foqs. diktat"
+        w.title = "foqs. diktat (build " + String(MacUpdater.currentBuild) + ")"
         w.isReleasedWhenClosed = false
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = K.ink
@@ -1237,6 +1368,11 @@ final class MainWindow: NSObject {
         v.addSubview(plainButton("Kopiraj", NSRect(x: 22, y: 84, width: 96, height: 28), #selector(copyText)))
         v.addSubview(plainButton("Počisti", NSRect(x: 122, y: 84, width: 96, height: 28), #selector(clearText)))
         v.addSubview(plainButton("Nastavitve", NSRect(x: 330, y: 84, width: 108, height: 28), #selector(tapSettings)))
+        updBtn.title = "Posodobitve"
+        updBtn.bezelStyle = .rounded
+        updBtn.target = self
+        updBtn.action = #selector(tapUpdate)
+        v.addSubview(updBtn)
 
         permMic.frame = NSRect(x: 24, y: 48, width: 306, height: 18)
         permMic.font = NSFont.systemFont(ofSize: 12)
@@ -1260,10 +1396,51 @@ final class MainWindow: NSObject {
         window = w
     }
 
+    private func note(_ m: String, _ isError: Bool) {
+        status.stringValue = m
+        status.textColor = isError ? NSColor.systemRed : NSColor.white
+    }
+
+    /** Prvi klik preveri, ali je nova razlicica. Ce je, drugi klik jo namesti. */
+    @objc private func tapUpdate() {
+        if newBuild > MacUpdater.currentBuild {
+            updBtn.isEnabled = false
+            MacUpdater.install(progress: { [weak self] m in
+                self?.note(m, false)
+            }, fail: { [weak self] m in
+                self?.updBtn.isEnabled = true
+                self?.note(m, true)
+            })
+            return
+        }
+        note("Preverjam posodobitve ...", false)
+        checkUpdate(quiet: false)
+    }
+
+    private func checkUpdate(quiet: Bool) {
+        MacUpdater.latestBuild { [weak self] n in
+            guard let s = self else {
+                return
+            }
+            if n > MacUpdater.currentBuild {
+                s.newBuild = n
+                s.updBtn.title = "Namesti " + String(n)
+                s.note("Na voljo je build " + String(n) + ". Klikni Namesti.", false)
+            } else if !quiet {
+                if n == 0 {
+                    s.note("Posodobitev ni bilo mogoče preveriti.", true)
+                } else {
+                    s.note("Imaš zadnjo različico (build " + String(MacUpdater.currentBuild) + ").", false)
+                }
+            }
+        }
+    }
+
     func show() {
         if window == nil {
             build()
             set(state: .idle, message: nil, isError: false)
+            checkUpdate(quiet: true)
         }
         refreshInfo()
         NSApp.activate(ignoringOtherApps: true)
@@ -1842,5 +2019,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory)
 app.run()

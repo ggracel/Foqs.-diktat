@@ -1267,7 +1267,7 @@ enum Spin {
         let arcs: [Double] = [3, 2, 3]
         let alphas: [CGFloat] = [1.0, 0.6, 0.35]
         for i in 0..<3 {
-            let inset = line / 2 + CGFloat(i) * step
+            let inset: CGFloat = line / 2 + CGFloat(i) * step
             let rect = host.bounds.insetBy(dx: inset, dy: inset)
             if rect.width <= 2 {
                 continue
@@ -1279,8 +1279,8 @@ enum Spin {
             ring.strokeColor = color.withAlphaComponent(alphas[i]).cgColor
             ring.lineWidth = line
             ring.lineCap = .round
-            let c = Double.pi * Double(rect.width)
-            let seg = c / arcs[i]
+            let c: Double = Double.pi * Double(rect.width)
+            let seg: Double = c / arcs[i]
             ring.lineDashPattern = [NSNumber(value: seg * 0.58), NSNumber(value: seg * 0.42)]
             host.addSublayer(ring)
         }
@@ -1299,7 +1299,8 @@ enum Spin {
             let k = i % 3
             let a = CABasicAnimation(keyPath: "transform.rotation.z")
             a.fromValue = 0.0
-            a.toValue = directions[k] * 2 * Double.pi
+            let turn: Double = directions[k] * 2.0 * Double.pi
+            a.toValue = turn
             a.duration = durations[k]
             a.repeatCount = Float.infinity
             a.isRemovedOnCompletion = false
@@ -1328,12 +1329,21 @@ final class BarChart: NSView {
         let w = bounds.width
         let h = bounds.height - labelH - topH
         let mx = values.max() ?? 0
-        let gap: CGFloat = n > 45 ? 1.5 : (n > 14 ? 3 : 6)
-        let bw = (w - gap * CGFloat(n - 1)) / CGFloat(n)
+        var gap: CGFloat = 6
+        if n > 45 {
+            gap = 1.5
+        } else if n > 14 {
+            gap = 3
+        }
+        let gaps: CGFloat = gap * CGFloat(n - 1)
+        let bw: CGFloat = (w - gaps) / CGFloat(n)
         for i in 0..<n {
-            let frac: CGFloat = mx > 0 ? CGFloat(values[i] / mx) : 0
-            let bh = max(2, h * frac)
-            let x = CGFloat(i) * (bw + gap)
+            var frac: CGFloat = 0
+            if mx > 0 {
+                frac = CGFloat(values[i] / mx)
+            }
+            let bh: CGFloat = max(2, h * frac)
+            let x: CGFloat = CGFloat(i) * (bw + gap)
             var color = NSColor(white: 1, alpha: 0.10)
             if i == n - 1 {
                 color = K.teal
@@ -1341,7 +1351,7 @@ final class BarChart: NSView {
                 color = K.teal.withAlphaComponent(0.55)
             }
             color.setFill()
-            let r = min(3, bw / 2)
+            let r: CGFloat = min(3, bw / 2)
             NSBezierPath(roundedRect: NSRect(x: x, y: labelH, width: bw, height: bh), xRadius: r, yRadius: r).fill()
         }
         let attrs: [NSAttributedString.Key: Any] = [
@@ -1667,13 +1677,14 @@ final class MainWindow: NSObject {
             }
             if n > MacUpdater.currentBuild {
                 s.newBuild = n
-                s.updBtn.title = "Namesti " + String(n)
-                s.note("Na voljo je build " + String(n) + ". Klikni Namesti.", false)
+                s.updBtn.title = "Namesti \(n)"
+                s.note("Na voljo je build \(n). Klikni Namesti.", false)
             } else if !quiet {
                 if n == 0 {
                     s.note("Posodobitev ni bilo mogoče preveriti.", true)
                 } else {
-                    s.note("Imaš zadnjo različico (build " + String(MacUpdater.currentBuild) + ").", false)
+                    let cur: Int = MacUpdater.currentBuild
+                    s.note("Imaš zadnjo različico (build \(cur)).", false)
                 }
             }
         }
@@ -1756,11 +1767,14 @@ final class MainWindow: NSObject {
         for it in items {
             let date = Date(timeIntervalSince1970: it.t)
             let day = cal.isDateInToday(date) ? "Danes" : "Včeraj"
-            out.append(NSAttributedString(string: day + " " + tf.string(from: date) + "\n", attributes: [
+            let clock: String = tf.string(from: date)
+            let head: String = "\(day) \(clock)\n"
+            out.append(NSAttributedString(string: head, attributes: [
                 .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
                 .foregroundColor: K.teal
             ]))
-            out.append(NSAttributedString(string: it.text + "\n\n", attributes: [
+            let bodyText: String = it.text + "\n\n"
+            out.append(NSAttributedString(string: bodyText, attributes: [
                 .font: NSFont.systemFont(ofSize: 14.5),
                 .foregroundColor: NSColor.white
             ]))
@@ -1861,11 +1875,15 @@ final class MainWindow: NSObject {
         if s < 3600 {
             return String(s / 60) + " min"
         }
-        return String(s / 3600) + " h " + String((s % 3600) / 60) + " min"
+        let h: Int = s / 3600
+        let m: Int = (s % 3600) / 60
+        return "\(h) h \(m) min"
     }
 
     private func fmtMoney(_ v: Double) -> String {
-        return String(format: v < 1 ? "%.3f" : "%.2f", v).replacingOccurrences(of: ".", with: ",") + " $"
+        let fmt: String = v < 1 ? "%.3f" : "%.2f"
+        let num: String = String(format: fmt, v)
+        return num.replacingOccurrences(of: ".", with: ",") + " $"
     }
 
     private var periodDays: Int {
@@ -1917,7 +1935,11 @@ final class MainWindow: NSObject {
             }
             if code != 200 {
                 s.useBig.stringValue = "Porabe ni bilo mogoče naložiti"
-                s.useSub.stringValue = code == 0 ? "Preveri internet." : "Napaka strežnika (" + String(code) + ")."
+                if code == 0 {
+                    s.useSub.stringValue = "Preveri internet."
+                } else {
+                    s.useSub.stringValue = "Napaka strežnika (\(code))."
+                }
                 return
             }
             let df = DateFormatter()
@@ -1949,11 +1971,16 @@ final class MainWindow: NSObject {
                 total += v?.0 ?? 0
                 sessions += v?.1 ?? 0
             }
-            s.chart.leftLabel = "pred " + String(n - 1) + " dnevi"
-            s.chart.topLabel = "največ v enem dnevu: " + s.fmtTime(values.max() ?? 0)
+            let before: Int = n - 1
+            s.chart.leftLabel = "pred \(before) dnevi"
+            let peak: Double = values.max() ?? 0
+            let peakText: String = s.fmtTime(peak)
+            s.chart.topLabel = "največ v enem dnevu: \(peakText)"
             s.chart.values = values
             s.useBig.stringValue = s.fmtTime(total)
-            s.useSub.stringValue = "govora v zadnjih " + String(n) + " dneh, narekov: " + String(sessions) + ", danes: " + s.fmtTime(values.last ?? 0)
+            let todaySec: Double = values.last ?? 0
+            let todayText: String = s.fmtTime(todaySec)
+            s.useSub.stringValue = "govora v zadnjih \(n) dneh, narekov: \(sessions), danes: \(todayText)"
 
             // ta mesec
             let monthKey = String(df.string(from: today).prefix(7))
@@ -1961,9 +1988,11 @@ final class MainWindow: NSObject {
             for (day, v) in mine where day.hasPrefix(monthKey) {
                 month += v.0
             }
-            var mtext = "Ta mesec: " + s.fmtTime(month)
+            let monthText: String = s.fmtTime(month)
+            var mtext: String = "Ta mesec: \(monthText)"
             if let lim = o["limit_seconds"] as? Double, lim > 0 {
-                mtext += " od " + s.fmtTime(lim)
+                let limText: String = s.fmtTime(lim)
+                mtext = "Ta mesec: \(monthText) od \(limText)"
             }
             s.useMonth.stringValue = mtext
 
@@ -1979,14 +2008,21 @@ final class MainWindow: NSObject {
                 let date = cal.date(byAdding: .day, value: -back, to: today) ?? today
                 allTotal += all[df.string(from: date)]?.0 ?? 0
             }
-            s.costLabel.stringValue = "Vsi uporabniki v " + String(n) + " dneh: " + s.fmtTime(allTotal) + ", ocena stroška " + s.fmtMoney(allTotal / 3600 * 0.12)
+            let allCost: Double = allTotal / 3600.0 * 0.12
+            let allTimeText: String = s.fmtTime(allTotal)
+            let allCostText: String = s.fmtMoney(allCost)
+            s.costLabel.stringValue = "Vsi uporabniki v \(n) dneh: \(allTimeText), ocena stroška \(allCostText)"
             if ud.object(forKey: "balance") != nil, !balDay.isEmpty {
-                let start = ud.double(forKey: "balance")
-                let since = (o["all_since_seconds"] as? Double) ?? 0
-                let left = max(0, start - since / 3600 * 0.12)
-                s.leftLabel.stringValue = "Ostane približno " + s.fmtMoney(left) + " (okoli " + String(Int(left / 0.12)) + " ur govora)"
+                let start: Double = ud.double(forKey: "balance")
+                let since: Double = (o["all_since_seconds"] as? Double) ?? 0
+                let spent: Double = since / 3600.0 * 0.12
+                let left: Double = max(0.0, start - spent)
+                let hours: Int = Int(left / 0.12)
+                let leftText: String = s.fmtMoney(left)
+                s.leftLabel.stringValue = "Ostane približno \(leftText) (okoli \(hours) ur govora)"
                 if s.balField.stringValue.isEmpty {
-                    s.balField.stringValue = String(format: "%.2f", start).replacingOccurrences(of: ".", with: ",")
+                    let startText: String = String(format: "%.2f", start)
+                    s.balField.stringValue = startText.replacingOccurrences(of: ".", with: ",")
                 }
             } else {
                 s.leftLabel.stringValue = "Vpiši stanje in aplikacija bo odštevala porabo."

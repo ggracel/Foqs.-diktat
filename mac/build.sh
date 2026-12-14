@@ -6,7 +6,11 @@ BUILD="${1:-0}"
 APP="build/foqs. diktat.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+# Meje za preverjanje tipov: ce se prevajalnik zatakne pri enem izrazu, naj to javi kot napako, ne da visi.
 swiftc -O -target arm64-apple-macos13.0 Sources/main.swift \
+  -Xfrontend -solver-expression-time-threshold=15 \
+  -Xfrontend -warn-long-expression-type-checking=400 \
+  -Xfrontend -warn-long-function-bodies=1500 \
   -o "$APP/Contents/MacOS/FoqsDiktat" \
   -framework Cocoa -framework AVFoundation -framework Carbon -framework ApplicationServices
 sed "s/__BUILD__/$BUILD/g" Info.plist > "$APP/Contents/Info.plist"

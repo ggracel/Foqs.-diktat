@@ -1826,9 +1826,13 @@ final class ClipPicker: NSObject, NSWindowDelegate {
     private var monitor: Any?
     private var query = ""
     var onChoose: ((Clip.Item) -> Void)?
+    /** Shift+Enter: vpisi in pusti izbor odprt. Drugi podatek pove, ali je to prvi vnos v tem odprtju. */
+    var onStay: ((Clip.Item, Bool) -> Void)?
+    private var stayCount = 0
+    private var holding = false
 
     var isOpen: Bool {
-        return panel.isVisible
+        return panel.isVisible || holding
     }
 
     override init() {
@@ -1864,7 +1868,7 @@ final class ClipPicker: NSObject, NSWindowDelegate {
         queryLabel.font = NSFont.systemFont(ofSize: 14)
         queryLabel.lineBreakMode = .byTruncatingHead
 
-        let foot = NSTextField(labelWithString: "↑ ↓ izberi,  Enter vpiši,  Esc zapri,  ⌘1 do ⌘9 vpiše takoj")
+        let foot = NSTextField(labelWithString: "↑ ↓ izberi,  Enter vpiši,  ⇧Enter vpiši in ostani,  Esc zapri,  ⌘1 do ⌘9")
         foot.frame = NSRect(x: 20, y: 10, width: w - 40, height: 16)
         foot.font = NSFont.systemFont(ofSize: 11)
         foot.textColor = NSColor(white: 1, alpha: 0.45)
@@ -1902,6 +1906,8 @@ final class ClipPicker: NSObject, NSWindowDelegate {
 
     func open() {
         query = ""
+        stayCount = 0
+        holding = false
         reload()
         if let s = Hud.targetScreen() {
             let f = s.visibleFrame
@@ -1926,11 +1932,35 @@ final class ClipPicker: NSObject, NSWindowDelegate {
             NSEvent.removeMonitor(m)
             monitor = nil
         }
+        holding = false
         panel.orderOut(nil)
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        if holding {
+            return
+        }
         close()
+    }
+
+    /** Vpise izbrani vnos in izbor vrne na zaslon. Plosca se za hip umakne, da tipke dobi aplikacija pod njo. */
+    private func stay(_ i: Int) {
+        if holding || i < 0 || i >= listView.items.count {
+            return
+        }
+        let it = listView.items[i]
+        let first = stayCount == 0
+        stayCount += 1
+        holding = true
+        panel.orderOut(nil)
+        onStay?(it, first)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
+            guard let s = self, s.holding else {
+                return
+            }
+            s.panel.makeKeyAndOrderFront(nil)
+            s.holding = false
+        }
     }
 
     private func move(_ d: Int) {
@@ -1979,7 +2009,11 @@ final class ClipPicker: NSObject, NSWindowDelegate {
             return
         }
         if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
-            choose(listView.sel)
+            if e.modifierFlags.contains(.shift) {
+                stay(listView.sel)
+            } else {
+                choose(listView.sel)
+            }
             return
         }
         if code == kVK_Delete {
@@ -2875,6 +2909,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipPicker.onChoose = { [weak self] it in
             self?.pasteItem(it)
         }
+        clipPicker.onStay = { [weak self] it, first in
+            self?.pasteItem(it, lead: !first)
+        }
         Clip.shared.start()
         mainWin.onAskAx = { [weak self] in
             self?.askAccessibility()
@@ -3100,10 +3137,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /** Vnos iz zgodovine gre na odlozisce in se s Cmd+V vpise tja, kjer je kurzor. */
-    private func pasteItem(_ it: Clip.Item) {
+    private func pasteItem(_ it: Clip.Item, lead: Bool = false) {
         if !Clip.shared.put(it) {
             hud.show("Tega ni več", "Datoteka ali slika je bila medtem izbrisana.", color: NSColor.systemOrange, autoHide: 3)
             return
+        }
+        // vec vnosov zapored: besedilo dobi spredaj novo vrstico, da se ne zlepi s prejsnjim
+        if lead && it.kind != "image" && it.kind != "files" {
+            let lf = String(UnicodeScalar(10))
+            Clip.own(lf + it.text)
         }
         if !AXIsProcessTrusted() {
             hud.show("V odložišču", "Pritisni ⌘V. Za samodejni vpis dovoli Dostopnost.", color: K.teal, autoHide: 5)

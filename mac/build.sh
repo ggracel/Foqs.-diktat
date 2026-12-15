@@ -1,4 +1,5 @@
 #!/bin/bash
+# Ponovni poskus gradnje 15. 12. (GitHub prej ni dodelil racunalnika za gradnjo).
 # Zgradi "foqs. diktat.app" brez Xcode projekta: en swiftc, rocno sestavljen paket, lokalni podpis.
 set -euo pipefail
 cd "$(dirname "$0")"

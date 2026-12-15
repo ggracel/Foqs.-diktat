@@ -13,7 +13,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel racunalnik: vrsta za arm64 pri GitHubu se je veckrat zataknila. Aplikacija se vseeno
+    # zgradi za Apple Silicon (swiftc -target arm64 v mac/build.sh).
+    runs-on: macos-15-intel
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

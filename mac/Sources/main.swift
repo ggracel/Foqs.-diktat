@@ -1830,6 +1830,8 @@ final class ClipPicker: NSObject, NSWindowDelegate {
     var onStay: ((Clip.Item, Bool) -> Void)?
     private var stayCount = 0
     private var holding = false
+    // cas zadnjega Shift+Enter: kratek cas po njem izgubljen fokus ne zapre izbora
+    private var lastStay = Date.distantPast
 
     var isOpen: Bool {
         return panel.isVisible || holding
@@ -1940,7 +1942,34 @@ final class ClipPicker: NSObject, NSWindowDelegate {
         if holding {
             return
         }
+        // Takoj po Shift+Enter si fokus vcasih vzame aplikacija, v katero smo vpisali.
+        // Takrat izbora ne zapremo, ampak si fokus vzamemo nazaj.
+        if Date().timeIntervalSince(lastStay) < 1.6 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                self?.regainKey(2)
+            }
+            return
+        }
         close()
+    }
+
+    /** Plosco znova naredi aktivno za tipke. tries: koliko poskusov se ostane. */
+    private func regainKey(_ tries: Int) {
+        if monitor == nil {
+            return
+        }
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        panel.makeKeyAndOrderFront(nil)
+        if tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let s = self, s.monitor != nil, !s.panel.isKeyWindow else {
+                    return
+                }
+                s.regainKey(tries - 1)
+            }
+        }
     }
 
     /** Vpise izbrani vnos in izbor vrne na zaslon. Plosca se za hip umakne, da tipke dobi aplikacija pod njo. */
@@ -1952,14 +1981,16 @@ final class ClipPicker: NSObject, NSWindowDelegate {
         let first = stayCount == 0
         stayCount += 1
         holding = true
+        lastStay = Date()
         panel.orderOut(nil)
         onStay?(it, first)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let s = self, s.holding else {
                 return
             }
-            s.panel.makeKeyAndOrderFront(nil)
+            s.lastStay = Date()
             s.holding = false
+            s.regainKey(3)
         }
     }
 

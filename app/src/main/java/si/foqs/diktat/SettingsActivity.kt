@@ -35,6 +35,10 @@ import android.widget.TextView
 import android.widget.Toast
 
 /** Edini pravi zaslon aplikacije: dovoljenja, kljuc, stikala in testno polje. */
+private const val VOICE_SAMPLE =
+    "Dodano v koledar: pijača s Tjašo, v petek, 15. januarja, ob 19.30. Jutri imaš dva dogodka. Ob 10.00 zobozdravnik, ob 18.00 trening."
+private const val VOICE_SAMPLE_SHORT = "Živjo, tako zvenim. Dodano v koledar: pijača s Tjašo, v petek ob 19.30."
+
 class SettingsActivity : Activity() {
 
 
@@ -363,6 +367,20 @@ class SettingsActivity : Activity() {
             "Ura, če je ne poveš", "\"Spomni me jutri\" pomeni jutri ob tej uri.",
             arrayOf("8:00", "9:00", "12:00"), hours.indexOf(Prefs.noteHour(this))
         ) { Prefs.setNoteHour(this, hours[it]) }, gap(8f))
+
+        // --- pomocnik: glasovni odgovor (koledar)
+        col.addView(toggle("Glasovni odgovor", "Pomočnik ti odgovor tudi pove na glas, v slovenščini.", Prefs.voiceOn(this)) {
+            Prefs.setVoiceOn(this, it)
+        }, gap(8f))
+        val voiceLine = txt("", 13f, mut, false)
+        val voiceBtn = button(voiceLabel(), false) {}
+        voiceBtn.setOnClickListener { pickVoice(voiceBtn, voiceLine) }
+        col.addView(voiceBtn, gap(8f))
+        col.addView(button("Preizkusi glas", false) {
+            voiceLine.text = "Nalagam glas ..."
+            Voice.say(this, VOICE_SAMPLE, true) { err -> voiceLine.text = err }
+        }, gap(8f))
+        col.addView(voiceLine, gap(6f))
 
         // --- 4. test
         col.addView(section("4 · Preizkus"), gap(28f))
@@ -905,6 +923,7 @@ class SettingsActivity : Activity() {
             arrayOf("Zapiše se samo čas", "Strežnik ve le, koliko sekund si govoril ta mesec. Nikoli, kaj."),
             arrayOf("Mikrofon je odprt samo med diktiranjem", "Vklopi se ob pritisku in ugasne takoj, ko končaš."),
             arrayOf("Zapiski ostanejo na telefonu", "Opravila, opomniki in zapiski so shranjeni samo na tem telefonu. Narek gre za hip skozi jezikovni model, ki mu da naslov in uro. Na naših strežnikih se ne shrani."),
+            arrayOf("Koledar ostane na telefonu", "Tvoji dogodki ne gredo na noben strežnik. Pomočnik iz nareka razbere, kaj želiš, telefon pa to naredi šele, ko potrdiš. Glasovni odgovor se ustvari za hip in se ne shrani."),
             arrayOf("Slog zapisa je tvoja izbira", "Privzeto je izklopljen. Če vklopiš Pogovorno ali Formalno, gre besedilo za hip skozi jezikovni model, ki ga preoblikuje. Na naših strežnikih se ne shrani."),
             arrayOf("Zaslona ne beremo", "Dovoljenje za dostopnost se uporabi samo za vpis besedila in prikaz kapsule.")
         )
@@ -1392,6 +1411,52 @@ class SettingsActivity : Activity() {
             minHeight = dp(50f)
             setOnClickListener { onTap() }
         }
+
+    private fun voiceLabel(): String {
+        val id = Prefs.voiceId(this)
+        return "Glas: " + (if (id.isEmpty()) "privzeti" else id) + "  ›"
+    }
+
+    /** Seznam Soniox glasov. Ob izbiri glas takoj nekaj pove, da ga slisis. */
+    private fun pickVoice(btn: Button, line: TextView) {
+        line.text = "Nalagam seznam glasov ..."
+        val app = applicationContext
+        Thread({
+            val list = try { Account.voices(app) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (list == null) {
+                    line.text = "Ni povezave. Poskusi znova."
+                    return@runOnUiThread
+                }
+                if (list.isEmpty()) {
+                    line.text = "Soniox trenutno ne vrne seznama glasov, uporabljam privzetega."
+                    return@runOnUiThread
+                }
+                line.text = ""
+                val names = list.map { v ->
+                    val g = when (v.gender.lowercase()) {
+                        "female" -> "ženski"
+                        "male" -> "moški"
+                        else -> v.gender
+                    }
+                    v.id + (if (g.isNotEmpty()) "  ·  $g" else "") + (if (v.description.isNotEmpty()) "\n" + v.description else "")
+                }.toTypedArray()
+                val cur = list.indexOfFirst { it.id == Prefs.voiceId(this) }
+                android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Izberi glas")
+                    .setSingleChoiceItems(names, cur) { dlg, which ->
+                        Prefs.setVoiceId(this, list[which].id)
+                        btn.text = voiceLabel()
+                        dlg.dismiss()
+                        line.text = "Nalagam glas ..."
+                        Voice.say(this, VOICE_SAMPLE_SHORT, true) { err -> line.text = err }
+                    }
+                    .setNegativeButton("Zapri", null)
+                    .show()
+            }
+        }, "diktat-glasovi").start()
+    }
 
     private fun toggle(title: String, sub: String, on: Boolean, onSet: (Boolean) -> Unit): View {
         val row = LinearLayout(this).apply {

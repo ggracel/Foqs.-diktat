@@ -33,6 +33,12 @@ object Prefs {
     fun noteHour(c: Context): Int = sp(c).getInt("noteHour", 9)
     fun setNoteHour(c: Context, v: Int) = sp(c).edit().putInt("noteHour", v).apply()
 
+    /** Pomocnik odgovor tudi pove na glas (Soniox). Izbran glas: id ali prazno (privzeti). */
+    fun voiceOn(c: Context): Boolean = sp(c).getBoolean("voiceOn", false)
+    fun setVoiceOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("voiceOn", v).apply()
+    fun voiceId(c: Context): String = sp(c).getString("voiceId", "") ?: ""
+    fun setVoiceId(c: Context, v: String) = sp(c).edit().putString("voiceId", v).apply()
+
     fun haptics(c: Context): Boolean = sp(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptics", v).apply()
 

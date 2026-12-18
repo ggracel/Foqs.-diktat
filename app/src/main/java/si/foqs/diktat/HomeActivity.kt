@@ -79,6 +79,11 @@ class HomeActivity : Activity() {
     private val fresh = HashSet<Long>()
     private var showDone = false   // ali je razdelek Opravljeno razprt
     private var detail: Dialog? = null
+    private var card: Dialog? = null         // kartica pomocnika (koledar)
+    private var askText = ""                 // narek, na katerega pomocnik caka odgovor
+    private var askQuestion = ""             // vprasanje pomocnika
+    private var askAt = 0L
+    private var calPending: (() -> Unit)? = null // ukaz, ki caka na dovoljenje za koledar
     private val onChange: () -> Unit = { renderState() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -278,6 +283,13 @@ class HomeActivity : Activity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        card?.dismiss()
+        card = null
+        Voice.cancel()
+        super.onDestroy()
+    }
+
     private fun openDiktat() {
         if (mine || busy) return
         startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_FROM_HOME, true))
@@ -312,6 +324,8 @@ class HomeActivity : Activity() {
         }
         mine = true
         detail?.dismiss()
+        closeCard()
+        Voice.cancel()
         Dictation.capture = { raw -> gotRaw(raw) }
         orb.state = OrbView.LISTEN
         label.text = "Poslušam ... tapni za konec"
@@ -325,6 +339,13 @@ class HomeActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
+        if (code == 8) {
+            val go = calPending
+            calPending = null
+            if (Cal.allowed(this)) go?.invoke()
+            else showCard("Koledar", "Brez dostopa do koledarja tega ne morem", "Dovoli dostop do koledarja, ko te telefon vpraša, ali v Nastavitve, Aplikacije, foqs. diktat, Dovoljenja.", listOf(Btn("V redu", true) { closeCard() }))
+            return
+        }
         if (code != 7) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             micTap()
@@ -363,39 +384,391 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** Surov prepis je tu: streznik mu da naslov, vrsto in uro, potem ga shranimo na telefon. */
+    /** Surov prepis je tu: pomocnik odloci, ali je zapisek ali ukaz za koledar. */
     private fun gotRaw(raw: String) {
         if (!mine) return
         mine = false
+        live.text = tail(raw)
+        live.alpha = 0.45f
+        // Odgovor na vprasanje pomocnika: zraven gre prvotni narek in vprasanje.
+        val answer = askQuestion.isNotEmpty() && System.currentTimeMillis() - askAt < 5L * 60_000L
+        val prevT = if (answer) askText else ""
+        val prevQ = if (answer) askQuestion else ""
+        clearAsk()
+        runAssist(raw, "auto", prevT, prevQ)
+    }
+
+    private fun runAssist(raw: String, mode: String, prevT: String, prevQ: String) {
         busy = true
         orb.state = OrbView.PROC
         label.text = "Urejam ..."
         label.setTextColor(mut)
-        live.text = tail(raw)
-        live.alpha = 0.45f
         val app = applicationContext
         Thread({
-            val notes: List<Note>? = try { Account.makeNotes(app, raw) } catch (_: Exception) { null }
-            val made = if (notes == null || notes.isEmpty()) listOf(Notes.fallback(raw)) else notes
-            Notes.add(app, made)
-            for (n in made) Reminders.schedule(app, n)
+            val a: Account.Assist? = try { Account.assist(app, raw, mode, prevT, prevQ) } catch (_: Exception) { null }
+            if (a == null || a.kind == "notes") {
+                // Zapiski: kot prej. Brez povezave se narek shrani kot navaden zapisek, nic se ne izgubi.
+                val notes = a?.notes
+                val made = if (notes == null || notes.isEmpty()) listOf(Notes.fallback(raw)) else notes
+                Notes.add(app, made)
+                for (n in made) Reminders.schedule(app, n)
+                main.post {
+                    busy = false
+                    if (!isFinishing && !isDestroyed) showSaved(made)
+                }
+                return@Thread
+            }
             main.post {
                 busy = false
                 if (!isFinishing && !isDestroyed) {
-                    fresh.clear()
-                    for (n in made) fresh.add(n.id)
-                    orb.state = OrbView.IDLE
-                    orb.burst()
-                    label.text = "Tapni in povej"
-                    label.setTextColor(mut)
-                    live.visibility = View.INVISIBLE
-                    renderList()
-                    scroll.scrollTo(0, 0)
-                    sheet.settle(true)
-                    main.postDelayed({ fresh.clear() }, 1600L)
+                    toIdle("Tapni in povej")
+                    handleCal(raw, prevT, a)
                 }
             }
         }, "diktat-zapisek").start()
+    }
+
+    private fun showSaved(made: List<Note>) {
+        fresh.clear()
+        for (n in made) fresh.add(n.id)
+        orb.state = OrbView.IDLE
+        orb.burst()
+        label.text = "Tapni in povej"
+        label.setTextColor(mut)
+        live.visibility = View.INVISIBLE
+        renderList()
+        scroll.scrollTo(0, 0)
+        sheet.settle(true)
+        main.postDelayed({ fresh.clear() }, 1600L)
+    }
+
+    // ---------------------------------------------------------------- pomocnik za koledar
+
+    private class Btn(val label: String, val primary: Boolean, val onTap: () -> Unit)
+
+    private fun say(t: String) = Voice.say(this, t)
+
+    private fun clearAsk() {
+        askText = ""
+        askQuestion = ""
+        askAt = 0L
+    }
+
+    /** Pomocnik nekaj vprasa. Odgovor je naslednji narek (gumb Odgovori ali tap na krog). */
+    private fun ask(original: String, q: String) {
+        askText = original
+        askQuestion = q
+        askAt = System.currentTimeMillis()
+        label.text = "Tapni in odgovori"
+        label.setTextColor(teal)
+        showCard("Vprašanje", q, "", listOf(
+            Btn("Prekliči", false) {
+                clearAsk()
+                closeCard()
+                toIdle("Tapni in povej")
+            },
+            Btn("Odgovori", true) {
+                closeCard()
+                micTap()
+            }
+        ))
+        say(q)
+    }
+
+    private fun handleCal(raw: String, prevT: String, a: Account.Assist) {
+        val original = if (prevT.isNotEmpty()) prevT + "\n" + raw else raw
+        if (a.kind == "unclear") {
+            showCard("Koledar ali zapisek?", tail(raw), "Ne vem čisto, kaj želiš. Izberi in uredim.", listOf(
+                Btn("Zapisek", false) {
+                    closeCard()
+                    runAssist(raw, "notes", "", "")
+                },
+                Btn("Koledar", true) {
+                    closeCard()
+                    runAssist(raw, "calendar", "", "")
+                }
+            ))
+            say("Je to za koledar ali zapisek?")
+            return
+        }
+        val cmd = a.cal ?: return
+        if (a.question.isNotEmpty()) {
+            ask(original, a.question)
+            return
+        }
+        if (!Cal.allowed(this)) {
+            calPending = { handleCal(raw, prevT, a) }
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), 8)
+            return
+        }
+        when (cmd.action) {
+            "add" -> confirmAdd(cmd, original)
+            "list" -> showAgenda(cmd)
+            "move", "delete" -> findEvent(cmd, original)
+        }
+    }
+
+    private fun nextDay(ms: Long): Long {
+        val k = Calendar.getInstance()
+        k.timeInMillis = ms
+        k.add(Calendar.DAY_OF_MONTH, 1)
+        return k.timeInMillis
+    }
+
+    private fun confirmAdd(cmd: Account.CalCmd, original: String) {
+        val now = System.currentTimeMillis()
+        val allDay = cmd.allDay
+        if (!allDay && cmd.time.isEmpty()) {
+            ask(original, "Ob kateri uri?")
+            return
+        }
+        var day = if (cmd.date.isNotEmpty()) Cal.at(cmd.date, "") else 0L
+        if (day == 0L) {
+            day = Cal.startOfDay(now)
+            if (!allDay && Cal.withTime(day, cmd.time) <= now) day = nextDay(day)
+        }
+        val begin = if (allDay) day else Cal.withTime(day, cmd.time)
+        val end = if (allDay) nextDay(day) else begin + cmd.minutes * 60_000L
+        val title = if (cmd.title.isNotEmpty()) cmd.title else "Dogodek"
+        val where = if (cmd.location.isNotEmpty()) "\n" + cmd.location else ""
+        showCard("Dodam v koledar?", title, Cal.spanText(begin, end, allDay) + where, listOf(
+            Btn("Prekliči", false) { closeCard() },
+            Btn("Dodaj", true) {
+                closeCard()
+                val app = applicationContext
+                Thread({
+                    val id = Cal.add(app, title, begin, end, allDay, cmd.location)
+                    main.post {
+                        if (isFinishing || isDestroyed) return@post
+                        if (id == null) {
+                            showCard("Ni šlo", title, "Na telefonu nisem našel koledarja, v katerega lahko pišem.", listOf(Btn("V redu", true) { closeCard() }))
+                            return@post
+                        }
+                        orb.burst()
+                        label.text = "Dodano v koledar"
+                        label.setTextColor(teal)
+                        main.postDelayed({ if (!mine && !busy && askQuestion.isEmpty()) toIdle("Tapni in povej") }, 4000L)
+                        showCard("Dodano v koledar", title, Cal.spanText(begin, end, allDay) + where, listOf(
+                            Btn("Razveljavi", false) {
+                                closeCard()
+                                Thread({ Cal.delete(app, id, false) }, "diktat-koledar").start()
+                                Toast.makeText(this, "Razveljavljeno", Toast.LENGTH_SHORT).show()
+                                toIdle("Tapni in povej")
+                            },
+                            Btn("V redu", true) { closeCard() }
+                        ))
+                        say("Dodano v koledar.")
+                    }
+                }, "diktat-koledar").start()
+            }
+        ))
+        say("Dodam v koledar: " + title + ", " + Cal.spanSpoken(begin, allDay) + "?")
+    }
+
+    private fun showAgenda(cmd: Account.CalCmd) {
+        val today = Cal.startOfDay(System.currentTimeMillis())
+        val from = if (cmd.from.isNotEmpty()) Cal.at(cmd.from, "") else today
+        var last = if (cmd.to.isNotEmpty()) Cal.at(cmd.to, "") else if (cmd.from.isNotEmpty()) from else nextDay(today)
+        if (last < from) last = from
+        val app = applicationContext
+        Thread({
+            val evs = Cal.between(app, from, nextDay(last))
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                val one = last == from
+                val head = if (one) Cal.dayText(from).replaceFirstChar { it.uppercase() }
+                else Cal.dayText(from).replaceFirstChar { it.uppercase() } + " do " + Cal.dayText(last)
+                val sb = StringBuilder()
+                var lastDay = -1L
+                for (e in evs) {
+                    val d = Cal.startOfDay(e.begin)
+                    if (!one && d != lastDay) {
+                        if (sb.isNotEmpty()) sb.append("\n")
+                        sb.append(Cal.dayText(e.begin).replaceFirstChar { it.uppercase() }).append("\n")
+                        lastDay = d
+                    }
+                    sb.append(if (e.allDay) "ves dan" else Cal.clock(e.begin)).append("   ").append(e.title).append("\n")
+                }
+                val body = if (evs.isEmpty()) "V koledarju ni ničesar." else sb.toString().trimEnd()
+                showCard(Cal.countText(evs.size), head, body, listOf(Btn("V redu", true) { closeCard() }))
+                val period = if (one) Cal.daySpoken(from).replaceFirstChar { it.uppercase() } else "V tem obdobju"
+                if (evs.isEmpty()) say("$period nimaš ničesar v koledarju.")
+                else {
+                    val parts = StringBuilder("$period imaš " + Cal.countText(evs.size) + ".")
+                    for (e in evs.take(6)) {
+                        parts.append(" ")
+                        if (!one) parts.append(Cal.daySpoken(e.begin).replaceFirstChar { it.uppercase() }).append(", ")
+                        parts.append(if (e.allDay) "ves dan" else "ob " + Cal.clockSpoken(e.begin)).append(": ").append(e.title).append(".")
+                    }
+                    say(parts.toString())
+                }
+            }
+        }, "diktat-koledar").start()
+    }
+
+    private fun findEvent(cmd: Account.CalCmd, original: String) {
+        val day = if (cmd.findDate.isNotEmpty()) Cal.at(cmd.findDate, "") else 0L
+        val app = applicationContext
+        Thread({
+            val found = Cal.find(app, cmd.find, day)
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                when {
+                    found.isEmpty() -> {
+                        val where = if (day > 0L) "Na ta dan (" + Cal.dayText(day) + ") ga ni." else "V naslednjih dveh mesecih ni dogodka s tem imenom."
+                        showCard("Ne najdem", if (cmd.find.isNotEmpty()) cmd.find else "Dogodek", where, listOf(Btn("V redu", true) { closeCard() }))
+                        say("Tega dogodka ne najdem.")
+                    }
+                    found.size == 1 -> confirmEvent(cmd, found[0], original)
+                    else -> {
+                        val rows = ArrayList<Pair<String, () -> Unit>>()
+                        for (e in found.take(5)) {
+                            val pick: () -> Unit = {
+                                closeCard()
+                                confirmEvent(cmd, e, original)
+                            }
+                            rows.add(Pair(e.title + "\n" + Cal.spanText(e.begin, e.end, e.allDay), pick))
+                        }
+                        showCard("Kateri?", "Našel sem več dogodkov", "Tapni pravega.", listOf(Btn("Prekliči", false) { closeCard() }), rows)
+                        say("Našel sem več dogodkov. Kateri?")
+                    }
+                }
+            }
+        }, "diktat-koledar").start()
+    }
+
+    private fun confirmEvent(cmd: Account.CalCmd, e: Cal.Ev, original: String) {
+        val app = applicationContext
+        val was = Cal.spanText(e.begin, e.end, e.allDay)
+        if (e.repeats) {
+            showCard("Ponavljajoč dogodek", e.title,
+                "Ponavljajočih dogodkov še ne premikam in ne brišem, ker bi se spremenila cela serija. To naredi v aplikaciji Koledar.",
+                listOf(Btn("V redu", true) { closeCard() }))
+            say("To je ponavljajoč dogodek. Tega še ne znam spremeniti.")
+            return
+        }
+        if (cmd.action == "delete") {
+            showCard("Izbrišem iz koledarja?", e.title, was, listOf(
+                Btn("Prekliči", false) { closeCard() },
+                Btn("Izbriši", true) {
+                    closeCard()
+                    Thread({
+                        val ok = Cal.delete(app, e.id, false)
+                        main.post {
+                            if (isFinishing || isDestroyed) return@post
+                            if (ok) {
+                                showCard("Izbrisano", e.title, was, listOf(Btn("V redu", true) { closeCard() }))
+                                say("Izbrisano.")
+                            } else {
+                                showCard("Ni šlo", e.title, "Tega dogodka ne morem izbrisati. Morda je v koledarju, kamor ne smem pisati.", listOf(Btn("V redu", true) { closeCard() }))
+                            }
+                        }
+                    }, "diktat-koledar").start()
+                }
+            ))
+            say("Izbrišem iz koledarja: " + e.title + ", " + Cal.spanSpoken(e.begin, e.allDay) + "?")
+            return
+        }
+        // premik
+        if (cmd.newDate.isEmpty() && cmd.newTime.isEmpty() && cmd.newMinutes <= 0) {
+            ask(original, "Kam naj prestavim " + e.title + "?")
+            return
+        }
+        var nb = e.begin
+        if (cmd.newDate.isNotEmpty()) nb = Cal.withDate(nb, cmd.newDate)
+        val allDay = e.allDay && cmd.newTime.isEmpty()
+        if (cmd.newTime.isNotEmpty()) nb = Cal.withTime(nb, cmd.newTime)
+        val dur = when {
+            cmd.newMinutes > 0 -> cmd.newMinutes * 60_000L
+            e.allDay && !allDay -> 60L * 60_000L
+            else -> e.end - e.begin
+        }
+        val ne = if (allDay) nextDay(nb) else nb + dur
+        val now = Cal.spanText(nb, ne, allDay)
+        showCard("Premaknem?", e.title, "Zdaj: $was\nNovo: $now", listOf(
+            Btn("Prekliči", false) { closeCard() },
+            Btn("Premakni", true) {
+                closeCard()
+                Thread({
+                    val ok = Cal.move(app, e, nb, ne, allDay)
+                    main.post {
+                        if (isFinishing || isDestroyed) return@post
+                        if (!ok) {
+                            showCard("Ni šlo", e.title, "Tega dogodka ne morem premakniti. Morda je v koledarju, kamor ne smem pisati.", listOf(Btn("V redu", true) { closeCard() }))
+                            return@post
+                        }
+                        showCard("Premaknjeno", e.title, now, listOf(
+                            Btn("Razveljavi", false) {
+                                closeCard()
+                                Thread({ Cal.move(app, e, e.begin, e.end, e.allDay) }, "diktat-koledar").start()
+                                Toast.makeText(this, "Razveljavljeno", Toast.LENGTH_SHORT).show()
+                            },
+                            Btn("V redu", true) { closeCard() }
+                        ))
+                        say("Premaknjeno na " + Cal.spanSpoken(nb, allDay).removePrefix("v ") + ".")
+                    }
+                }, "diktat-koledar").start()
+            }
+        ))
+        say("Premaknem " + e.title + " na " + Cal.spanSpoken(nb, allDay).removePrefix("v ") + "?")
+    }
+
+    private fun closeCard() {
+        card?.dismiss()
+        card = null
+    }
+
+    /**
+     * Kartica pomocnika spodaj: kaj je razumel, in gumbi. kicker je mala turkizna vrstica nad naslovom.
+     * rows: izbira med vec dogodki (tap izbere).
+     */
+    private fun showCard(kicker: String, title: String, body: String, buttons: List<Btn>,
+                         rows: List<Pair<String, () -> Unit>> = emptyList()) {
+        closeCard()
+        detail?.dismiss()
+        val d = Dialog(this)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val r = dp(26f).toFloat()
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(0xFF201C1D.toInt())
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setStroke(dp(1f), 0x33FFFFFF)
+            }
+            setPadding(dp(22f), dp(22f), dp(22f), dp(24f))
+        }
+        p.addView(txt(kicker, 13f, teal, true))
+        p.addView(txt(title, 21f, Color.WHITE, true), top(6f))
+        if (body.isNotEmpty()) p.addView(txt(body, 15.5f, 0xFFE4E0E1.toInt(), false), top(10f))
+        for (row in rows) {
+            val t = txt(row.first, 15f, Color.WHITE, false).apply {
+                background = round(0x14FFFFFF, 14f)
+                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                setOnClickListener { row.second() }
+            }
+            p.addView(t, top(8f))
+        }
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, b) in buttons.withIndex()) {
+            line.addView(pill(b.label, b.primary) { b.onTap() },
+                LinearLayout.LayoutParams(0, dp(50f), 1f).apply { if (i > 0) leftMargin = dp(8f) })
+        }
+        p.addView(line, top(20f))
+        val sv = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(p)
+        }
+        d.setContentView(sv)
+        d.window?.let { w ->
+            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.setGravity(Gravity.BOTTOM)
+            w.attributes.windowAnimations = android.R.style.Animation_InputMethod
+        }
+        d.setOnDismissListener { if (card === d) card = null }
+        card = d
+        d.show()
     }
 
     // ---------------------------------------------------------------- seznam

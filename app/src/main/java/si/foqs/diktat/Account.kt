@@ -31,6 +31,11 @@ object Account {
             .build()
     }
 
+    // za glas: ustvarjanje posnetka lahko traja nekaj sekund
+    private val slowClient: OkHttpClient by lazy {
+        client.newBuilder().readTimeout(25, TimeUnit.SECONDS).build()
+    }
+
     class Result(val ok: Boolean, val message: String)
     class KeyResult(val key: String, val host: String, val error: String)
 
@@ -173,7 +178,7 @@ object Account {
     }
 
     /** Klic edge funkcije diktat. Vrne (koda, odgovor). Koda 0: ni povezave ali ni prijave. */
-    private fun call(c: Context, body: JSONObject, fn: String = "diktat"): Pair<Int, JSONObject> {
+    private fun call(c: Context, body: JSONObject, fn: String = "diktat", slow: Boolean = false): Pair<Int, JSONObject> {
         val token = accessToken(c) ?: return Pair(0, JSONObject())
         return try {
             val req = Request.Builder().url("$BASE/functions/v1/$fn")
@@ -181,7 +186,7 @@ object Account {
                 .header("Authorization", "Bearer $token")
                 .post(body.toString().toRequestBody(jsonType))
                 .build()
-            client.newCall(req).execute().use { r ->
+            (if (slow) slowClient else client).newCall(req).execute().use { r ->
                 val o = try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() }
                 remember(c, o)
                 Pair(r.code, o)
@@ -335,6 +340,11 @@ object Account {
         val (code, o) = call(c, body, "diktat-zapiski")
         if (code != 200) return null
         val arr = o.optJSONArray("items") ?: return null
+        return notesFrom(arr, raw, hour, now)
+    }
+
+    /** Zapisi iz odgovora streznika (polje items). */
+    private fun notesFrom(arr: org.json.JSONArray, raw: String, hour: Int, now: Long): List<Note>? {
         val out = ArrayList<Note>()
         val dateRe = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
         val timeRe = Regex("^(\\d{1,2}):(\\d{2})$")
@@ -381,6 +391,112 @@ object Account {
             )
         }
         return if (out.isEmpty()) null else out
+    }
+
+    // ---------------------------------------------------------------- pomocnik: zapiski in koledar
+
+    /** Ukaz za koledar, kot ga je razumel pomocnik. Prazni nizi in 0 pomenijo "ni povedano". */
+    class CalCmd(
+        val action: String,
+        val title: String,
+        val date: String,
+        val time: String,
+        val minutes: Int,
+        val allDay: Boolean,
+        val location: String,
+        val from: String,
+        val to: String,
+        val find: String,
+        val findDate: String,
+        val newDate: String,
+        val newTime: String,
+        val newMinutes: Int
+    )
+
+    /** Odgovor pomocnika: kind je "notes", "calendar" ali "unclear". */
+    class Assist(val kind: String, val notes: List<Note>?, val cal: CalCmd?, val question: String)
+
+    /**
+     * Narek gre skozi jezikovni model, ki odloci, ali je zapisek ali ukaz za koledar.
+     * mode: "auto", "calendar" ali "notes" (ko uporabnik sam izbere). prevText in prevQuestion:
+     * prvotni narek in vprasanje, na katero uporabnik zdaj odgovarja. null: ni povezave.
+     * Klici izven glavne niti.
+     */
+    fun assist(c: Context, raw: String, mode: String = "auto", prevText: String = "", prevQuestion: String = ""): Assist? {
+        if (!loggedIn(c) || raw.isBlank()) return null
+        val nowCal = java.util.Calendar.getInstance()
+        val now = nowCal.timeInMillis
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US)
+        val days = arrayOf("nedelja", "ponedeljek", "torek", "sreda", "četrtek", "petek", "sobota")
+        val hour = Prefs.noteHour(c)
+        val body = JSONObject().put("text", raw.trim())
+            .put("now", fmt.format(nowCal.time))
+            .put("weekday", days[nowCal.get(java.util.Calendar.DAY_OF_WEEK) - 1])
+            .put("default_time", String.format(java.util.Locale.US, "%02d:00", hour))
+            .put("v", 2)
+            .put("mode", mode)
+        if (prevText.isNotBlank() && prevQuestion.isNotBlank()) {
+            body.put("prev_text", prevText.trim()).put("prev_question", prevQuestion.trim())
+        }
+        val (code, o) = call(c, body, "diktat-zapiski", true)
+        if (code != 200) return null
+        val kind = o.optString("kind", "notes")
+        if (kind == "calendar") {
+            val j = o.optJSONObject("cal") ?: return Assist("unclear", null, null, "")
+            val cmd = CalCmd(
+                str(j, "action"), str(j, "title"), str(j, "date"), str(j, "time"),
+                j.optInt("minutes", 60).coerceIn(5, 60 * 24 * 14), j.optBoolean("all_day", false), str(j, "location"),
+                str(j, "from"), str(j, "to"), str(j, "find"), str(j, "find_date"),
+                str(j, "new_date"), str(j, "new_time"), if (j.isNull("new_minutes")) 0 else j.optInt("new_minutes", 0)
+            )
+            return Assist("calendar", null, cmd, str(o, "question"))
+        }
+        if (kind == "unclear") return Assist("unclear", null, null, "")
+        val arr = o.optJSONArray("items")
+        val notes = if (arr == null) null else notesFrom(arr, raw, hour, now)
+        return Assist("notes", notes, null, "")
+    }
+
+    /** Glas: besedilo v slovenski govor (mp3). Vrne (zvok, napaka). Klici izven glavne niti. */
+    fun speech(c: Context, text: String, voice: String): Pair<ByteArray?, String> {
+        val token = accessToken(c) ?: return Pair(null, "Najprej se prijavi")
+        return try {
+            val body = JSONObject().put("action", "say").put("text", text).put("voice", voice)
+            val req = Request.Builder().url("$BASE/functions/v1/diktat-glas")
+                .header("apikey", ANON)
+                .header("Authorization", "Bearer $token")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            slowClient.newCall(req).execute().use { r ->
+                val type = r.header("Content-Type") ?: ""
+                val bytes = r.body?.bytes()
+                if (r.code == 200 && type.startsWith("audio") && bytes != null && bytes.isNotEmpty()) {
+                    Pair(bytes, "")
+                } else {
+                    val msg = try { JSONObject(String(bytes ?: ByteArray(0))).optString("message", "") } catch (_: Exception) { "" }
+                    Pair(null, if (msg.isNotEmpty()) msg else "Glas trenutno ni na voljo")
+                }
+            }
+        } catch (_: Exception) {
+            Pair(null, "Ni povezave")
+        }
+    }
+
+    /** Glas, ki ga ponuja Soniox: id, opis in spol. */
+    class VoiceInfo(val id: String, val description: String, val gender: String)
+
+    /** Seznam glasov. null: ni povezave. Klici izven glavne niti. */
+    fun voices(c: Context): List<VoiceInfo>? {
+        val (code, o) = call(c, JSONObject().put("action", "voices"), "diktat-glas")
+        if (code != 200) return null
+        val arr = o.optJSONArray("voices") ?: return emptyList()
+        val out = ArrayList<VoiceInfo>()
+        for (i in 0 until arr.length()) {
+            val v = arr.optJSONObject(i) ?: continue
+            val id = str(v, "id")
+            if (id.isNotEmpty()) out.add(VoiceInfo(id, str(v, "description"), str(v, "gender")))
+        }
+        return out
     }
 
     private fun str(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "").trim()

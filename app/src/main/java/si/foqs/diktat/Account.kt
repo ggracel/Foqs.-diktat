@@ -482,6 +482,19 @@ object Account {
         }
     }
 
+    /**
+     * Naslov in glave za predvajanje glasu neposredno s streznika: zvok pride sproti, zato se predvajanje
+     * zacne takoj, tudi pri dolgem odgovoru. null: ni prijave. Klici izven glavne niti.
+     */
+    fun speechSource(c: Context, text: String, voice: String): Pair<android.net.Uri, Map<String, String>>? {
+        val token = accessToken(c) ?: return null
+        val uri = android.net.Uri.parse("$BASE/functions/v1/diktat-glas").buildUpon()
+            .appendQueryParameter("text", text)
+            .appendQueryParameter("voice", voice)
+            .build()
+        return Pair(uri, mapOf("apikey" to ANON, "Authorization" to "Bearer $token"))
+    }
+
     /** Glas, ki ga ponuja Soniox: id, opis in spol. */
     class VoiceInfo(val id: String, val description: String, val gender: String)
 

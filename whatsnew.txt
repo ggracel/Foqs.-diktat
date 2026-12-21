@@ -1,6 +1,2 @@
-0.21
-Pomočnik za koledar: povej "v petek ob pol osmih zvečer mi rezerviraj uro in pol za pijačo s Tjašo" in dogodek se po tvoji potrditvi vpiše v koledar.
-Zna tudi pogledati ("kaj imam jutri?"), premakniti in izbrisati dogodek. Vedno najprej pokaže, kako je razumel, in počaka na tvoj klik.
-Ko ne ve, ali je misel zapisek ali ukaz za koledar, te vpraša. Ko kaj manjka (npr. ura), te vpraša in odgovoriš z glasom.
-Glasovni odgovor v slovenščini: vklopiš ga v Nastavitve, Zapiski. Tam sta tudi izbira glasu in gumb Preizkusi glas.
-Koledar ostane na telefonu, dogodki ne gredo na noben strežnik.
+0.22
+Glasovni odgovor zdaj dela: glas začne govoriti takoj, tudi pri daljšem odgovoru (npr. "kaj imam ta teden").

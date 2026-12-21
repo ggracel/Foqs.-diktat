@@ -5,11 +5,10 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
-import java.io.File
 
 /**
- * Glasovni odgovor pomocnika. Besedilo gre na nas streznik, ta ga s Soniox glasom pretvori v govor.
- * Posnetek se predvaja in takoj izbrise, nicesar ne hranimo.
+ * Glasovni odgovor pomocnika. Besedilo gre na nas streznik, ta ga s Soniox glasom pretvarja v govor
+ * in zvok posilja sproti. Predvajanje se zacne takoj, nicesar ne shranjujemo.
  */
 object Voice {
 
@@ -24,22 +23,12 @@ object Voice {
         val app = c.applicationContext
         val my = ++seq
         Thread({
-            val (audio, err) = try { Account.speech(app, text, Prefs.voiceId(app)) } catch (_: Exception) { Pair(null, "Glas ni na voljo") }
-            if (my != seq) return@Thread
-            if (audio == null) {
-                main.post { done?.invoke(err) }
-                return@Thread
-            }
-            val f = File(app.cacheDir, "glas-$my.mp3")
-            try {
-                f.writeBytes(audio)
-            } catch (_: Exception) {
-                main.post { done?.invoke("Glasu ni bilo mogoče shraniti") }
-                return@Thread
-            }
+            // prijavni zeton po potrebi osvezimo, zato izven glavne niti
+            val src = try { Account.speechSource(app, text, Prefs.voiceId(app)) } catch (_: Exception) { null }
             main.post {
-                if (my != seq) {
-                    f.delete()
+                if (my != seq) return@post
+                if (src == null) {
+                    done?.invoke("Najprej se prijavi")
                     return@post
                 }
                 stop()
@@ -51,24 +40,28 @@ object Voice {
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
-                    p.setDataSource(f.absolutePath)
+                    p.setDataSource(app, src.first, src.second)
+                    p.setOnPreparedListener {
+                        if (my == seq && player === it) {
+                            it.start()
+                            done?.invoke("")
+                        } else {
+                            it.release()
+                        }
+                    }
                     p.setOnCompletionListener {
-                        it.release()
                         if (player === it) player = null
-                        f.delete()
+                        it.release()
                     }
                     p.setOnErrorListener { mp, _, _ ->
-                        mp.release()
                         if (player === mp) player = null
-                        f.delete()
+                        mp.release()
+                        if (my == seq) done?.invoke("Glas trenutno ni na voljo")
                         true
                     }
-                    p.prepare()
-                    p.start()
                     player = p
-                    done?.invoke("")
+                    p.prepareAsync()
                 } catch (_: Exception) {
-                    f.delete()
                     done?.invoke("Glasu ni bilo mogoče predvajati")
                 }
             }
